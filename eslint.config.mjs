@@ -37,6 +37,8 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "src/app/.well-known/**",
+    // Installed agent skill assets are vendor files, not app source.
+    ".agents/**",
   ]),
 ]);
 
