@@ -21,11 +21,18 @@
     "auth:generate-schema": "npx @better-auth/cli generate --config src/lib/auth/server.ts --output src/db/schemas/auth.ts --yes",
     "eval:retrieval": "tsx src/lib/retrieval/eval/runEval.ts --check-thresholds",
     "eval:e2e": "tsx src/lib/retrieval/eval/runE2eEval.ts",
-    "eval:load": "tsx src/lib/retrieval/eval/runLoadTest.ts"
+    "eval:load": "tsx src/lib/retrieval/eval/runLoadTest.ts",
+    "bench:db-retrieval": "tsx src/lib/retrieval/eval/runDbRetrievalBenchmark.ts",
+    "bench:parser": "tsx src/lib/retrieval/eval/runParserBenchmark.ts",
+    "bench:repo-retrieval": "tsx src/lib/retrieval/eval/runRepoRetrievalQuality.ts",
+    "bench:incremental-index": "tsx src/lib/retrieval/eval/runIncrementalIndexBenchmark.ts",
+    "bench:lang-check": "tsx src/lib/retrieval/eval/langCheck.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.1.0",
     "@t3-oss/env-nextjs": "^0.13.11",
+    "@ui-sdk/core": "^0.1.0-beta.3",
+    "@ui-sdk/react": "^0.1.0-beta.3",
     "better-auth": "1.6.24",
     "dompurify": "^3.2.4",
     "dotenv": "^17.4.2",
