@@ -1,4 +1,37 @@
+@layer ui-sdk;
+
 @import "tailwindcss";
+@import "@ui-sdk/core/web.css" layer(components);
+
+/* web.css styles bare elements, not only its own slots. Left alone it repaints every
+   app link with ui-sdk's `--ui-foreground` (which follows the OS `color-scheme`, not
+   `data-theme`) and underlines it, and turns bare `<code>` into a padded chip. These
+   declarations land after the import in the same layer, so they restore the preflight
+   defaults without touching utilities such as `underline` or `font-mono`. */
+@layer components {
+  a {
+    color: inherit;
+    text-decoration: inherit;
+  }
+
+  code {
+    padding: 0;
+    border-radius: 0;
+    background: none;
+    font-family: var(--font-mono);
+    font-size: 1em;
+  }
+}
+
+/* web.css sets `color-scheme: light dark` on :root, so `light-dark()` and native
+   controls follow the OS while the app follows `data-theme`. Pin it to the theme. */
+:root {
+  color-scheme: light;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
 
 /* Theme is driven by a `data-theme` attribute on <html>, not `prefers-color-scheme`.
    `dark:` therefore keys off that attribute, so a user who picks light keeps light even
