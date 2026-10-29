@@ -1,3 +1,4 @@
+import { Button as UiButton } from "@ui-sdk/react/button";
 import { cn } from "@/lib/cn";
 
 const SIZES = {
@@ -6,11 +7,12 @@ const SIZES = {
   lg: "size-9",
 } as const;
 
-export interface IconButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+export type IconButtonProps = Omit<React.ComponentProps<typeof UiButton>, "className"> & {
   size?: keyof typeof SIZES;
   /** Renders the pressed/active treatment. Use for toggles, not for one-shot actions. */
   active?: boolean;
-}
+  className?: string;
+};
 
 export function IconButton({
   size = "md",
@@ -20,14 +22,14 @@ export function IconButton({
   ...props
 }: IconButtonProps) {
   return (
-    <button
+    <UiButton
       type={type}
       aria-pressed={active || undefined}
       className={cn(
-        "inline-flex shrink-0 items-center justify-center rounded-[6px] transition-colors duration-150",
+        "inline-flex shrink-0 items-center justify-center rounded-[6px] border-0 p-0 transition-colors duration-150",
         active
           ? "bg-accent-soft text-accent-ink"
-          : "text-chat-ink-3 hover:bg-chat-3 hover:text-chat-ink",
+          : "bg-transparent text-chat-ink-3 hover:bg-chat-3 hover:text-chat-ink",
         "disabled:pointer-events-none disabled:opacity-50",
         SIZES[size],
         className,

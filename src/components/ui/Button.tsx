@@ -1,3 +1,4 @@
+import { Button as UiButton } from "@ui-sdk/react/button";
 import { cn } from "@/lib/cn";
 
 type Variant = "primary" | "outline" | "ghost";
@@ -5,10 +6,10 @@ type Size = "sm" | "md" | "lg";
 
 const VARIANTS: Record<Variant, string> = {
   primary:
-    "bg-btn text-btn-fg shadow-[0_4px_14px_rgba(0,0,0,0.16)] hover:bg-btn-hover hover:shadow-[0_6px_20px_rgba(0,0,0,0.22)] active:shadow-[0_2px_8px_rgba(0,0,0,0.12)]",
+    "border-0 bg-btn text-btn-fg shadow-[0_4px_14px_rgba(0,0,0,0.16)] hover:bg-btn-hover hover:shadow-[0_6px_20px_rgba(0,0,0,0.22)] active:shadow-[0_2px_8px_rgba(0,0,0,0.12)]",
   outline:
     "bg-btn-o text-btn-o-fg border border-btn-o-line hover:bg-btn-o-hover hover:border-line-2",
-  ghost: "text-ink-2 hover:bg-surface-3 hover:text-ink",
+  ghost: "border-0 bg-transparent text-ink-2 hover:bg-surface-3 hover:text-ink",
 };
 
 const SIZES: Record<Size, string> = {
@@ -17,11 +18,13 @@ const SIZES: Record<Size, string> = {
   lg: "h-12 px-6 text-base",
 };
 
-export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
+export type ButtonProps = Omit<React.ComponentProps<typeof UiButton>, "className"> & {
   variant?: Variant;
   size?: Size;
-}
+  className?: string;
+};
 
+/** ui-sdk Button: native semantics plus pending/disabled handling. Styling stays ours. */
 export function Button({
   variant = "primary",
   size = "md",
@@ -30,7 +33,7 @@ export function Button({
   ...props
 }: ButtonProps) {
   return (
-    <button
+    <UiButton
       type={type}
       className={cn(
         "inline-flex items-center justify-center gap-2 rounded-[6px] font-semibold whitespace-nowrap",
