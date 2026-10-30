@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { cn } from "@/lib/cn";
 import { IconButton } from "./IconButton";
 
@@ -17,6 +17,18 @@ export interface DrawerProps {
 }
 
 export function Drawer({ open, onClose, title, badge, children, footer, className }: DrawerProps) {
+  // Above lg the panel is docked into the page, so telling assistive tech the rest of
+  // the page is modal-only content would be a lie. Below lg it is a real modal with a backdrop.
+  const [docked, setDocked] = useState(false);
+
+  useEffect(() => {
+    const query = window.matchMedia("(min-width: 1024px)");
+    const sync = () => setDocked(query.matches);
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
@@ -36,8 +48,8 @@ export function Drawer({ open, onClose, title, badge, children, footer, classNam
         aria-hidden
       />
       <aside
-        role="dialog"
-        aria-modal="true"
+        role={docked ? undefined : "dialog"}
+        aria-modal={docked ? undefined : true}
         aria-label={title}
         className={cn(
           "fixed inset-y-0 right-0 z-40 flex w-full max-w-[min(380px,90vw)] flex-col",
