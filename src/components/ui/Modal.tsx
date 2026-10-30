@@ -1,7 +1,13 @@
 "use client";
 
+import {
+  Dialog,
+  DialogBackdrop,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@ui-sdk/react/dialog";
 import { X } from "lucide-react";
-import { useEffect } from "react";
 import { cn } from "@/lib/cn";
 import { IconButton } from "./IconButton";
 
@@ -15,6 +21,11 @@ export interface ModalProps {
   className?: string;
 }
 
+/**
+ * ui-sdk Dialog owns Escape, the outside press, the scroll lock and focus: it
+ * traps Tab inside the panel and returns focus to the trigger on close. The
+ * markup underneath is the same panel we had, so nothing moves on screen.
+ */
 export function Modal({
   open,
   onClose,
@@ -24,50 +35,35 @@ export function Modal({
   footer,
   className,
 }: ModalProps) {
-  useEffect(() => {
-    if (!open) return;
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKeyDown);
-
-    // Prevent the page behind the overlay scrolling. Restored on close, including
-    // when this unmounts while still open.
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      document.removeEventListener("keydown", onKeyDown);
-      document.body.style.overflow = previousOverflow;
-    };
-  }, [open, onClose]);
-
-  if (!open) return null;
-
   const hasCustomMaxWidth = className ? /\bmax-w-/.test(className) : false;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/55 p-4 backdrop-blur-sm"
-      onClick={onClose}
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
     >
-      <div
+      <DialogBackdrop className="animate-fade-in bg-black/55 backdrop-blur-sm" />
+      <DialogContent
         className={cn(
-          "w-full animate-zoom-in overflow-hidden rounded-[16px] border border-line bg-page-2 flex flex-col",
+          "flex w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-[16px] border border-line bg-page-2 p-0 text-ink [font-size:inherit] [line-height:inherit]",
+          "animate-zoom-in",
           !hasCustomMaxWidth && "max-w-lg",
           "shadow-[0_24px_64px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.06)]",
           className,
         )}
-        onClick={(event) => event.stopPropagation()}
       >
         <header className="shrink-0 flex items-start justify-between gap-4 border-b border-line px-6 py-4">
           <div className="min-w-0">
-            <h2 className="font-display text-lg tracking-display text-ink">{title}</h2>
-            {description ? <p className="mt-1 text-[13px] text-ink-3">{description}</p> : null}
+            <DialogTitle className="font-display text-lg font-normal tracking-display text-ink">
+              {title}
+            </DialogTitle>
+            {description ? (
+              <DialogDescription className="mt-1 text-[13px] text-ink-3">
+                {description}
+              </DialogDescription>
+            ) : null}
           </div>
           <IconButton onClick={onClose} aria-label="Close dialog">
             <X className="size-4" aria-hidden />
@@ -81,7 +77,7 @@ export function Modal({
             {footer}
           </footer>
         ) : null}
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }
