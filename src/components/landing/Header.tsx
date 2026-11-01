@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { GithubIcon } from "@/components/ui/GithubIcon";
+import { useModalOverlay } from "@/components/ui/useModalOverlay";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { PRIMARY_CTA, REPO_URL } from "./constants";
 
@@ -23,14 +24,10 @@ export function Header() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [tracker, setTracker] = useState<TrackerBox | null>(null);
   const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const mobileNavRef = useRef<HTMLDivElement | null>(null);
+  const closeMobile = useCallback(() => setMobileOpen(false), []);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setMobileOpen(false);
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  useModalOverlay(mobileOpen, mobileNavRef, closeMobile);
 
   useEffect(() => {
     let frame = 0;
@@ -155,6 +152,11 @@ export function Header() {
       </header>
 
       <div
+        ref={mobileNavRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal={mobileOpen || undefined}
+        aria-label="Mobile menu"
         inert={!mobileOpen}
         className={cn(
           "fixed inset-x-0 top-15 bottom-0 z-40 overflow-y-auto bg-page px-5 pt-7 pb-12 md:hidden",
@@ -172,7 +174,7 @@ export function Header() {
             <a
               key={section.id}
               href={`#${section.id}`}
-              onClick={() => setMobileOpen(false)}
+              onClick={closeMobile}
               className="rounded-[4px] transition-colors duration-100 ease-out hover:text-ink-3"
             >
               {section.mobileLabel ?? section.label}
@@ -190,7 +192,7 @@ export function Header() {
           <div className="mt-3">
             <Link
               href="/workspace"
-              onClick={() => setMobileOpen(false)}
+              onClick={closeMobile}
               className={cn(PRIMARY_CTA, "h-12 w-full text-base")}
             >
               <span>Sign in with GitHub</span>
