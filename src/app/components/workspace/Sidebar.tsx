@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/Badge";
 import { IconButton } from "@/components/ui/IconButton";
 import { Kbd } from "@/components/ui/Kbd";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
+import { useModalOverlay } from "@/components/ui/useModalOverlay";
 import { RepoList } from "./RepoList";
 import { ConversationList } from "./ConversationList";
 import type {
@@ -80,6 +81,9 @@ function SidebarImpl({
 }: SidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const mobilePanelRef = useRef<HTMLDivElement | null>(null);
+
+  useModalOverlay(isMobileOpen, mobilePanelRef, onCloseMobile);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -87,13 +91,10 @@ function SidebarImpl({
         e.preventDefault();
         searchInputRef.current?.focus();
       }
-      if (e.key === "Escape" && isMobileOpen) {
-        onCloseMobile();
-      }
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isMobileOpen, onCloseMobile]);
+  }, []);
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
   const filteredRepos = normalizedQuery
@@ -276,7 +277,14 @@ function SidebarImpl({
       <div className="hidden h-full md:flex">{content}</div>
 
       {isMobileOpen && (
-        <div className="fixed inset-0 z-40 flex md:hidden">
+        <div
+          ref={mobilePanelRef}
+          tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Workspace sidebar"
+          className="fixed inset-0 z-40 flex md:hidden"
+        >
           <div className="fixed inset-0 bg-black/55 backdrop-blur-xs" onClick={onCloseMobile} />
           <div className="relative z-50 flex h-full animate-slide-in-left">{content}</div>
         </div>
