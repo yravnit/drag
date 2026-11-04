@@ -9,10 +9,9 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
+import { DropIndicator, moveItem, type DropPosition } from "./dragReorder";
 import { formatBytes, formatRelativeSyncTime } from "./formatters";
 import type { ReorderRepositoriesHandler, WorkspaceRepository } from "./types";
-
-type DropPosition = "top" | "bottom";
 
 export interface RepoListProps {
   repositories: WorkspaceRepository[];
@@ -24,33 +23,6 @@ export interface RepoListProps {
   onRetryRepo: (repo: WorkspaceRepository) => void | Promise<void>;
   onOpenAddModal: () => void;
   onReorderRepositories?: ReorderRepositoriesHandler;
-}
-
-function moveItem<T extends { id: string }>(
-  list: T[],
-  sourceId: string,
-  targetId: string,
-  position: DropPosition,
-): T[] {
-  const sourceIndex = list.findIndex((item) => item.id === sourceId);
-  if (sourceIndex === -1) return list;
-  const rest = list.filter((_, index) => index !== sourceIndex);
-  const targetIndex = rest.findIndex((item) => item.id === targetId);
-  if (targetIndex === -1) return list;
-  const at = position === "top" ? targetIndex : targetIndex + 1;
-  return [...rest.slice(0, at), list[sourceIndex], ...rest.slice(at)];
-}
-
-function DropIndicator({ position }: { position: DropPosition }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "pointer-events-none absolute inset-x-1.5 h-0.5 rounded-full bg-accent",
-        position === "top" ? "-top-px" : "-bottom-px",
-      )}
-    />
-  );
 }
 
 export function RepoList({
@@ -174,9 +146,6 @@ export function RepoList({
         return (
           <div
             key={repo.id}
-            role="button"
-            tabIndex={0}
-            aria-current={isSelected}
             draggable={canReorder}
             onDragStart={(event) => {
               event.dataTransfer.setData("text/plain", repo.id);
@@ -207,13 +176,6 @@ export function RepoList({
               clearDrag();
             }}
             onClick={() => !isPending && onSelectRepo(repo)}
-            onKeyDown={(event) => {
-              if (isPending) return;
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                onSelectRepo(repo);
-              }
-            }}
             className={cn(
               "group relative cursor-pointer rounded-control border border-transparent px-2 py-2 transition-[background-color,color,border-color,transform] duration-150 ease-out active:scale-[0.99] active:duration-75",
               isSelected
@@ -248,9 +210,18 @@ export function RepoList({
                 </button>
               )}
 
-              <span className="min-w-0 flex-1 truncate text-[13px] font-semibold tracking-[-0.02em]">
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSelectRepo(repo);
+                }}
+                disabled={isPending}
+                aria-current={isSelected || undefined}
+                className="min-w-0 flex-1 cursor-pointer truncate text-left text-[13px] font-semibold tracking-[-0.02em] disabled:cursor-default"
+              >
                 {repo.owner}/{repo.name}
-              </span>
+              </button>
 
               <div className="flex shrink-0 items-center gap-1">
                 {/* No "ready" dot: it was on for essentially every indexed repo, so it carried no
