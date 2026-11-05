@@ -14,9 +14,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { ConfirmDialog } from "./ConfirmDialog";
+import { DropIndicator, moveItem, type DropPosition } from "./dragReorder";
 import type { ConversationThread, ReorderConversationsHandler } from "./types";
-
-type DropPosition = "top" | "bottom";
 
 export interface ConversationListProps {
   conversations: ConversationThread[];
@@ -28,33 +27,6 @@ export interface ConversationListProps {
   onRenameConversation?: (id: string, newTitle: string) => Promise<void>;
   onDeleteConversation?: (id: string) => Promise<void>;
   onReorderConversations?: ReorderConversationsHandler;
-}
-
-function moveItem<T extends { id: string }>(
-  list: T[],
-  sourceId: string,
-  targetId: string,
-  position: DropPosition,
-): T[] {
-  const sourceIndex = list.findIndex((item) => item.id === sourceId);
-  if (sourceIndex === -1) return list;
-  const rest = list.filter((_, index) => index !== sourceIndex);
-  const targetIndex = rest.findIndex((item) => item.id === targetId);
-  if (targetIndex === -1) return list;
-  const at = position === "top" ? targetIndex : targetIndex + 1;
-  return [...rest.slice(0, at), list[sourceIndex], ...rest.slice(at)];
-}
-
-function DropIndicator({ position }: { position: DropPosition }) {
-  return (
-    <span
-      aria-hidden
-      className={cn(
-        "pointer-events-none absolute inset-x-1.5 h-0.5 rounded-full bg-accent",
-        position === "top" ? "-top-px" : "-bottom-px",
-      )}
-    />
-  );
 }
 
 export function ConversationList({
@@ -293,9 +265,6 @@ export function ConversationList({
             return (
               <div
                 key={conv.id}
-                role="button"
-                tabIndex={0}
-                aria-current={isSelected}
                 draggable={canReorder}
                 onDragStart={(event) => {
                   event.stopPropagation();
@@ -332,12 +301,6 @@ export function ConversationList({
                   clearDrag();
                 }}
                 onClick={() => onSelectConversation(conv)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" || event.key === " ") {
-                    event.preventDefault();
-                    onSelectConversation(conv);
-                  }
-                }}
                 className={cn(
                   "group relative flex cursor-pointer items-center justify-between gap-1 rounded-control border border-transparent px-2 py-1.5 transition-[background-color,color,border-color,transform] duration-150 ease-out active:scale-[0.99] active:duration-75",
                   isSelected
@@ -371,7 +334,17 @@ export function ConversationList({
                       <GripVertical className="size-3" aria-hidden />
                     </button>
                   )}
-                  <span className="truncate text-[13px] tracking-[-0.02em]">{conv.title}</span>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onSelectConversation(conv);
+                    }}
+                    aria-current={isSelected || undefined}
+                    className="min-w-0 cursor-pointer truncate text-left text-[13px] tracking-[-0.02em]"
+                  >
+                    {conv.title}
+                  </button>
                 </div>
 
                 <div className="flex shrink-0 items-center gap-0.5 transition-opacity duration-150 focus-within:opacity-100 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
