@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { ArrowRight, Check, Globe, Loader2, Lock } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Toggle } from "@ui-sdk/react/toggle";
 import { cn } from "@/lib/cn";
 import type { GithubRepoOption } from "./types";
 
@@ -61,37 +63,19 @@ export function GitHubRepoPicker({
         <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
           {filteredRepos.map((repo) => {
             const isSelected = selectedUrl === repo.url;
+            const cardClass = cn(
+              "group flex h-auto min-h-0 w-full cursor-pointer items-center justify-between gap-2 rounded-control border p-3 text-left transition-colors duration-150 active:scale-[0.99]",
+              repo.requiresUpgrade
+                ? "border-amber-500/40 bg-amber-500/10 hover:border-amber-500/60 hover:bg-amber-500/20"
+                : isSelected
+                  ? "border-accent bg-accent-soft shadow-card"
+                  : "border-line bg-surface hover:border-line-2 hover:bg-surface-2",
+            );
 
-            return (
-              <div
-                key={repo.githubId}
-                role="button"
-                tabIndex={0}
-                aria-pressed={isSelected}
-                onClick={() => {
-                  if (repo.requiresUpgrade) {
-                    onUpgrade?.();
-                    return;
-                  }
-                  onSelectRepo(repo);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key !== "Enter" && event.key !== " ") return;
-                  event.preventDefault();
-                  if (repo.requiresUpgrade) onUpgrade?.();
-                  else onSelectRepo(repo);
-                }}
-                className={cn(
-                  "group flex cursor-pointer items-center justify-between gap-2 rounded-control border p-3 transition-colors duration-150 active:scale-[0.99]",
-                  repo.requiresUpgrade
-                    ? "border-amber-500/40 bg-amber-500/10 hover:border-amber-500/60 hover:bg-amber-500/20"
-                    : isSelected
-                      ? "border-accent bg-accent-soft shadow-card"
-                      : "border-line bg-surface hover:border-line-2 hover:bg-surface-2",
-                )}
-              >
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
+            const cardContent = (
+              <>
+                <span className="block min-w-0 flex-1">
+                  <span className="flex items-center gap-1.5">
                     {repo.private ? (
                       <Lock
                         className={cn(
@@ -126,13 +110,13 @@ export function GitHubRepoPicker({
                         Requires Full Access
                       </span>
                     )}
-                  </div>
+                  </span>
                   {repo.description && (
-                    <p className="mt-0.5 truncate pl-4.5 text-[10px] text-ink-4">
+                    <span className="mt-0.5 block truncate pl-4.5 text-[10px] text-ink-4">
                       {repo.description}
-                    </p>
+                    </span>
                   )}
-                </div>
+                </span>
                 {isSelected ? (
                   <Check className="size-4 shrink-0 text-accent-ink" aria-hidden />
                 ) : (
@@ -141,7 +125,27 @@ export function GitHubRepoPicker({
                     aria-hidden
                   />
                 )}
-              </div>
+              </>
+            );
+
+            return repo.requiresUpgrade ? (
+              <Button
+                key={repo.githubId}
+                type="button"
+                onClick={() => onUpgrade?.()}
+                className={cardClass}
+              >
+                {cardContent}
+              </Button>
+            ) : (
+              <Toggle
+                key={repo.githubId}
+                pressed={isSelected}
+                onPressedChange={() => onSelectRepo(repo)}
+                className={cardClass}
+              >
+                {cardContent}
+              </Toggle>
             );
           })}
         </div>
