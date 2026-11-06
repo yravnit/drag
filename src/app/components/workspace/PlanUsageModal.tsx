@@ -1,6 +1,7 @@
 "use client";
 import { memo, useState } from "react";
 import { Check, Shield, X } from "lucide-react";
+import { Meter, MeterIndicator, MeterTrack } from "@ui-sdk/react/meter";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
@@ -39,12 +40,20 @@ function UsageMeter({
           {metered ? `/ ${formatLimit(limit)} ${suffix ?? ""}` : `${suffix ?? ""} (unmetered)`}
         </span>
       </div>
-      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
-        <div
-          className="h-1.5 rounded-full bg-accent transition-[width] duration-300 ease-out"
-          style={{ width: `${percent}%` }}
-        />
-      </div>
+      <Meter
+        value={percent}
+        aria-label={`${label} usage`}
+        getValueLabel={() =>
+          metered
+            ? `${used} of ${formatLimit(limit)} ${suffix ?? ""}`.trim()
+            : `${used} ${suffix ?? ""}, unmetered`.trim()
+        }
+        className="mt-2 block"
+      >
+        <MeterTrack className="block h-1.5 w-full overflow-hidden rounded-full bg-surface-3">
+          <MeterIndicator className="block h-1.5 rounded-full bg-accent transition-[width] duration-300 ease-out" />
+        </MeterTrack>
+      </Meter>
     </div>
   );
 }
