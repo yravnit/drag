@@ -2,6 +2,9 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import { Send, ShieldAlert, Loader2, Mic } from "lucide-react";
+import { Button } from "@ui-sdk/react/button";
+import { Textarea } from "@ui-sdk/react/textarea";
+import { Toggle } from "@ui-sdk/react/toggle";
 import { MAX_CHAT_MESSAGE_LENGTH, type ResponseMode } from "./types";
 import { ModelSelector } from "./ModelSelector";
 import { cn } from "@/lib/cn";
@@ -222,7 +225,10 @@ export function Composer({
   return (
     <div className="border-t border-chat-line bg-chat px-4 py-3.5 sm:px-6">
       {chatError && (
-        <div className="mx-auto mb-2.5 flex max-w-3xl items-center gap-2 rounded-card border border-danger-soft bg-danger-soft p-2.5 text-xs text-danger">
+        <div
+          role="alert"
+          className="mx-auto mb-2.5 flex max-w-3xl items-center gap-2 rounded-card border border-danger-soft bg-danger-soft p-2.5 text-xs text-danger"
+        >
           <ShieldAlert className="size-4 shrink-0" aria-hidden />
           <span className="truncate">{chatError}</span>
         </div>
@@ -230,10 +236,10 @@ export function Composer({
 
       <form onSubmit={handleFormSubmit} className="mx-auto max-w-3xl">
         <div className="flex flex-col rounded-card border border-input-line bg-input p-2.5 transition-colors duration-150 focus-within:border-accent focus-within:ring-0">
-          <textarea
+          <Textarea
             rows={2}
             value={messageText}
-            onChange={(e) => onMessageChange(e.target.value)}
+            onValueChange={onMessageChange}
             onKeyDown={handleKeyDown}
             placeholder={
               disabled
@@ -243,7 +249,7 @@ export function Composer({
             aria-label="Send a message"
             disabled={disabled || isStreaming}
             maxLength={MAX_CHAT_MESSAGE_LENGTH}
-            className="w-full min-h-[52px] max-h-[180px] resize-none border-0 bg-transparent px-2 py-1 text-sm leading-6 tracking-[-0.02em] text-input-ink outline-none focus:outline-none focus-visible:outline-none ring-0 focus:ring-0 focus-visible:ring-0 [field-sizing:content] disabled:opacity-50"
+            className="w-full min-h-[52px] max-h-[180px] resize-none border-0 bg-transparent px-2 py-1 text-sm leading-6 tracking-[-0.02em] text-input-ink outline-none placeholder:text-input-ink/50 focus:outline-none focus-visible:outline-none ring-0 focus:ring-0 focus-visible:ring-0 [field-sizing:content] disabled:opacity-50"
           />
 
           <div className="flex items-center justify-between gap-2 pt-2">
@@ -261,15 +267,14 @@ export function Composer({
 
             <div className="flex items-center gap-1.5">
               {voiceSupported && (
-                <button
-                  type="button"
-                  onClick={toggleRecording}
+                <Toggle
+                  pressed={recording}
+                  onPressedChange={toggleRecording}
                   disabled={disabled || (isStreaming && !recording)}
-                  aria-pressed={recording}
                   aria-label={recording ? "Stop voice input" : "Voice input"}
                   title={recording ? "Listening…" : "Voice input"}
                   className={cn(
-                    "relative inline-flex size-8 cursor-pointer items-center justify-center rounded-[8px] transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50",
+                    "relative inline-flex size-8 cursor-pointer items-center justify-center rounded-[8px] border-0 bg-transparent p-0 transition-colors duration-150 disabled:pointer-events-none disabled:opacity-50",
                     recording
                       ? "bg-danger-soft text-danger"
                       : "text-chat-ink-2 hover:bg-chat-3 hover:text-chat-ink",
@@ -282,10 +287,10 @@ export function Composer({
                       aria-hidden
                     />
                   )}
-                </button>
+                </Toggle>
               )}
 
-              <button
+              <Button
                 type="submit"
                 disabled={disabled || !messageText.trim() || isStreaming}
                 className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-[8px] bg-chat-ink text-chat transition-[opacity,transform] duration-150 ease-out hover:opacity-90 active:scale-[0.985] active:duration-75 disabled:cursor-not-allowed disabled:bg-chat-3 disabled:text-chat-ink-3"
@@ -297,7 +302,7 @@ export function Composer({
                 ) : (
                   <Send className="size-4" aria-hidden />
                 )}
-              </button>
+              </Button>
             </div>
           </div>
         </div>
