@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useEffect, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { Bot, Loader2, AlertCircle } from "lucide-react";
 import { MessageBubble } from "./MessageBubble";
 import type { ChatMessage, Citation } from "./types";
@@ -37,6 +37,35 @@ function MessageListImpl({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const isNearBottomRef = useRef(true);
   const frameRef = useRef<number | null>(null);
+
+  // The page's retry/regenerate/edit handlers depend on the live message array, so their
+  // identity changes on every streamed chunk. Read them through a ref and hand the bubbles
+  // stable wrappers, or the memo on MessageBubble never hits while one answer streams.
+  const callbacksRef = useRef({
+    onCitationClick,
+    onEditMessage,
+    onRetryMessage,
+    onRegenerateMessage,
+  });
+
+  useEffect(() => {
+    callbacksRef.current = { onCitationClick, onEditMessage, onRetryMessage, onRegenerateMessage };
+  }, [onCitationClick, onEditMessage, onRetryMessage, onRegenerateMessage]);
+
+  const handleCitationClick = useCallback((citation: Citation) => {
+    callbacksRef.current.onCitationClick(citation);
+  }, []);
+  const handleEditMessage = useCallback((content: string, messageId?: string) => {
+    callbacksRef.current.onEditMessage?.(content, messageId);
+  }, []);
+  const handleRetryMessage = useCallback((message: ChatMessage) => {
+    callbacksRef.current.onRetryMessage?.(message);
+  }, []);
+  const handleRegenerateMessage = useCallback((message: ChatMessage) => {
+    callbacksRef.current.onRegenerateMessage?.(message);
+  }, []);
+
+  const streaming = messages[messages.length - 1]?.status === "streaming";
 
   const handleScroll = () => {
     const el = containerRef.current;
@@ -82,7 +111,10 @@ function MessageListImpl({
 
   if (error) {
     return (
-      <div className="flex flex-1 flex-col items-center justify-center p-8 text-center">
+      <div
+        role="alert"
+        className="flex flex-1 flex-col items-center justify-center p-8 text-center"
+      >
         <div className="mb-3 flex size-10 items-center justify-center rounded-card border border-danger-soft bg-danger-soft text-danger">
           <AlertCircle className="size-5" aria-hidden />
         </div>
@@ -131,20 +163,18 @@ function MessageListImpl({
     <div
       ref={containerRef}
       onScroll={handleScroll}
+      role="log"
+      aria-busy={streaming}
       className="scroll-thin flex-1 space-y-7 overflow-y-auto px-4 py-5 min-[901px]:px-14 min-[901px]:py-8"
     >
       {messages.map((msg) => (
         <MessageBubble
           key={msg.id}
           message={msg}
-          onCitationClick={onCitationClick}
-          onRetry={msg.status === "failed" && onRetryMessage ? () => onRetryMessage(msg) : undefined}
-          onRegenerate={
-            msg.status === "completed" && onRegenerateMessage
-              ? () => onRegenerateMessage(msg)
-              : undefined
-          }
-          onEdit={onEditMessage ? (content, id) => onEditMessage(content, id) : undefined}
+          onCitationClick={handleCitationClick}
+          onRetry={onRetryMessage ? handleRetryMessage : undefined}
+          onRegenerate={onRegenerateMessage ? handleRegenerateMessage : undefined}
+          onEdit={onEditMessage ? handleEditMessage : undefined}
         />
       ))}
     </div>
