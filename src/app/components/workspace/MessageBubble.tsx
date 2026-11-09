@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { AlertCircle, FileText, Pencil, RotateCcw } from "lucide-react";
 import { MessageRenderer } from "./MessageRenderer";
 import { CopyCodeButton } from "./CopyCodeButton";
@@ -26,12 +26,12 @@ type ChatMessageRow = ChatMessage & { createdAt?: string | null };
 interface MessageBubbleProps {
   message: ChatMessage;
   onCitationClick: (citation: Citation) => void;
-  onRetry?: () => void;
-  onRegenerate?: () => void;
+  onRetry?: (message: ChatMessage) => void;
+  onRegenerate?: (message: ChatMessage) => void;
   onEdit?: (content: string, messageId?: string) => void;
 }
 
-export function MessageBubble({
+function MessageBubbleImpl({
   message,
   onCitationClick,
   onRetry,
@@ -189,7 +189,7 @@ export function MessageBubble({
     setRegenerating(true);
     clearTimeout(regenerateTimer.current);
     regenerateTimer.current = setTimeout(() => setRegenerating(false), REGENERATE_FEEDBACK_MS);
-    onRegenerate();
+    onRegenerate(message);
   };
 
   return (
@@ -201,7 +201,10 @@ export function MessageBubble({
       )}
 
       {isFailed && (
-        <div className="mb-2 flex items-center justify-between gap-2 rounded-[6px] border border-danger-soft bg-danger-soft px-3 py-2 text-xs font-semibold text-danger">
+        <div
+          role="alert"
+          className="mb-2 flex items-center justify-between gap-2 rounded-[6px] border border-danger-soft bg-danger-soft px-3 py-2 text-xs font-semibold text-danger"
+        >
           <div className="flex items-center gap-1.5">
             <AlertCircle className="size-3.5" aria-hidden />
             <span>Response Failed</span>
@@ -209,7 +212,7 @@ export function MessageBubble({
           {onRetry && (
             <button
               type="button"
-              onClick={onRetry}
+              onClick={() => onRetry(message)}
               className="inline-flex cursor-pointer items-center gap-1 rounded-[6px] bg-danger/15 px-2 py-1 text-[11px] text-danger transition-colors duration-150 hover:bg-danger/25 active:scale-[0.96]"
               title="Retry message generation"
             >
@@ -244,7 +247,7 @@ export function MessageBubble({
           <div className="mt-3 flex flex-wrap items-center gap-1.5">
             <CopyCodeButton text={message.content} />
 
-            {!isFailed && onRegenerate && (
+            {!isFailed && !isStreaming && onRegenerate && (
               <button
                 type="button"
                 onClick={handleRegenerate}
@@ -302,3 +305,7 @@ export function MessageBubble({
     </div>
   );
 }
+
+// Streaming replaces every chunk's array but only the active message object changes, so a
+// shallow memo keeps completed answers from re-parsing their Markdown on each token.
+export const MessageBubble = memo(MessageBubbleImpl);
