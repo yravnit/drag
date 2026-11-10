@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AlertTriangle, Code2, Eye, Loader2, ZoomIn, ZoomOut } from "lucide-react";
+import { Toggle } from "@ui-sdk/react/toggle";
 import { IconButton } from "@/components/ui/IconButton";
 import { sanitizeMermaidSvg } from "@/lib/mermaid/sanitizeMermaid";
 import { normalizeMermaid } from "@/lib/mermaid/normalizeMermaid";
@@ -122,11 +123,10 @@ export function MermaidBlock({
 
         <div className="ml-auto flex items-center gap-1.5">
           {!error && (
-            <button
-              type="button"
-              onClick={() => setShowCode((prev) => !prev)}
-              aria-pressed={showCode}
-              className="inline-flex cursor-pointer items-center gap-1.5 rounded-[6px] border border-chat-line bg-chat-2 px-2 py-1 text-[11.5px] font-semibold text-chat-ink-2 transition-colors duration-150 hover:border-accent hover:bg-chat-3 hover:text-chat-ink active:scale-[0.96]"
+            <Toggle
+              pressed={showCode}
+              onPressedChange={setShowCode}
+              className="inline-flex h-auto min-h-0 cursor-pointer items-center gap-1.5 rounded-[6px] border border-chat-line bg-chat-2 px-2 py-1 text-[11.5px] font-semibold text-chat-ink-2 transition-colors duration-150 hover:border-accent hover:bg-chat-3 hover:text-chat-ink active:scale-[0.96]"
               title={showCode ? "Show diagram" : "Show Mermaid source"}
             >
               {showCode ? (
@@ -135,7 +135,7 @@ export function MermaidBlock({
                 <Code2 className="size-3" aria-hidden />
               )}
               <span>{showCode ? "Diagram" : "Code"}</span>
-            </button>
+            </Toggle>
           )}
 
           {showDiagram && !pending && (
