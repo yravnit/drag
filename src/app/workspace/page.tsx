@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback, useRef } from "react";
 import Link from "next/link";
 import { signIn, signOut, useSession } from "@/lib/auth/client";
 import { Globe, Loader2, Lock } from "lucide-react";
+import { Toggle, ToggleGroup } from "@ui-sdk/react/toggle";
 import { Button } from "@/components/ui/Button";
 import { GithubIcon } from "@/components/ui/GithubIcon";
 import { GITHUB_ACCESS_SCOPES, type GitHubAccessMode } from "@/lib/auth/accessMode";
@@ -1131,13 +1132,22 @@ export default function Home() {
             </h1>
           </div>
 
-          <div role="group" aria-label="GitHub access mode" className="mt-6 space-y-2">
-            <button
-              type="button"
-              onClick={() => setSelectedAccessMode("public")}
-              aria-pressed={selectedAccessMode === "public"}
+          <ToggleGroup
+            value={[selectedAccessMode]}
+            onValueChange={(value) => {
+              const next = value[0];
+              if (next === "public" || next === "full") setSelectedAccessMode(next);
+            }}
+            multiple={false}
+            deselectable={false}
+            orientation="vertical"
+            aria-label="GitHub access mode"
+            className="mt-6 flex w-full flex-col space-y-2"
+          >
+            <Toggle
+              value="public"
               className={cn(
-                "flex w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-card border p-3 text-center transition-colors duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+                "flex h-auto min-h-0 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-card border p-3 text-center transition-colors duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
                 selectedAccessMode === "public"
                   ? "border-accent bg-accent-soft"
                   : "border-line bg-surface hover:border-line-2 hover:bg-surface-2",
@@ -1156,14 +1166,12 @@ export default function Home() {
               <span className="block text-xs font-medium text-ink-3">
                 Index public repositories. Private ones are rejected.
               </span>
-            </button>
+            </Toggle>
 
-            <button
-              type="button"
-              onClick={() => setSelectedAccessMode("full")}
-              aria-pressed={selectedAccessMode === "full"}
+            <Toggle
+              value="full"
               className={cn(
-                "flex w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-card border p-3 text-center transition-colors duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
+                "flex h-auto min-h-0 w-full cursor-pointer flex-col items-center justify-center gap-1 rounded-card border p-3 text-center transition-colors duration-150 active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/60",
                 selectedAccessMode === "full"
                   ? "border-accent bg-accent-soft"
                   : "border-line bg-surface hover:border-line-2 hover:bg-surface-2",
@@ -1182,8 +1190,8 @@ export default function Home() {
               <span className="block text-xs font-medium text-ink-3">
                 Public, private, and organization repositories.
               </span>
-            </button>
-          </div>
+            </Toggle>
+          </ToggleGroup>
 
           <Button size="lg" onClick={handleSignIn} className="mt-6 w-full">
             <GithubIcon className="size-4" />
