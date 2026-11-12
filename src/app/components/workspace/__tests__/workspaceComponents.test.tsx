@@ -237,6 +237,37 @@ describe("RepoList Component", () => {
     expect(html).toContain("Failed");
   });
 
+  it("uses a real button for row selection, with row actions outside it", () => {
+    const repo: WorkspaceRepository = {
+      id: "r1",
+      githubId: "1",
+      name: "repo-ready",
+      owner: "octocat",
+      url: "https://github.com/octocat/repo-ready",
+      defaultBranch: "main",
+      description: null,
+      primaryLanguage: "TypeScript",
+      indexedAt: null,
+      embeddingStatus: "ready",
+      createdAt: new Date().toISOString(),
+    };
+
+    const html = renderToStaticMarkup(
+      <RepoList
+        repositories={[repo]}
+        selectedRepo={repo}
+        onSelectRepo={vi.fn()}
+        onDeleteRepo={vi.fn()}
+        onRetryRepo={vi.fn()}
+        onOpenAddModal={vi.fn()}
+      />,
+    );
+
+    expect(html).not.toContain('role="button"');
+    expect(html).toContain('aria-current="true"');
+    expect(html).toContain("Remove octocat/repo-ready");
+  });
+
   it("renders empty state when no repositories exist", () => {
     const html = renderToStaticMarkup(
       <RepoList
@@ -273,6 +304,25 @@ describe("ConversationList Component", () => {
     expect(html).toContain("Conversation 1");
     expect(html).toContain("Conversation 2");
     expect(html).toContain("Start new conversation");
+  });
+
+  it("uses a real button for thread selection, with row actions outside it", () => {
+    const conv: ConversationThread = { id: "c1", repositoryId: "r1", title: "Conversation 1" };
+
+    const html = renderToStaticMarkup(
+      <ConversationList
+        conversations={[conv]}
+        selectedConversation={conv}
+        onSelectConversation={vi.fn()}
+        onCreateConversation={vi.fn()}
+        onRenameConversation={vi.fn()}
+        onDeleteConversation={vi.fn()}
+      />,
+    );
+
+    expect(html).not.toContain('role="button"');
+    expect(html).toContain('aria-current="true"');
+    expect(html).toContain("Rename Conversation 1");
   });
 
   it("renders empty state when conversation list is empty", () => {
