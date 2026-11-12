@@ -75,4 +75,22 @@ describe("model picker default", () => {
 
     expect(onSelectModel).toHaveBeenCalledWith("nvidia/nemotron-3-super");
   });
+
+  it("does not refetch the catalog when a model is picked", async () => {
+    mockModelsResponse({ models });
+    await mountSelector(vi.fn());
+    expect(fetch).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      root?.render(
+        <ModelSelector
+          selectedModel="nvidia/nemotron-3-super"
+          onSelectModel={vi.fn()}
+          manuallyPicked
+        />,
+      );
+    });
+
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
 });
