@@ -72,7 +72,7 @@ export async function retrieveChunksVector(
  * Retrieves candidate chunks via PostgreSQL lexical matching against symbol names,
  * file paths, and code text identifiers.
  */
-async function retrieveChunksLexical(
+export async function retrieveChunksLexical(
   repositoryId: string,
   queryText: string,
   topK = 15,
