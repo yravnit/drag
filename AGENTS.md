@@ -26,3 +26,13 @@ Every agent MUST edit and update `HANDOFF.md` in the project root after writing 
 Every agent MUST run `npm run lint`, `npm run lint:ox`, `tsc --noEmit`, and `npm run build` after writing or modifying any code, and they MUST all pass before reporting done. These are CI-gated; do not skip or defer.
 <!-- END:verify-rule -->
 
+<!-- BEGIN:ui-sdk -->
+# ui-sdk
+
+This project uses `@ui-sdk/react` and `@ui-sdk/core`.
+
+Before using ui-sdk, follow the `ui-sdk` skill if it's installed (`.agents/skills/ui-sdk/`), and read `node_modules/@ui-sdk/react/docs/llms.txt`.
+
+To build a new component, also search `node_modules/@ui-sdk/react/docs/core.md` by heading, and read `rendering.md` next to it.
+<!-- END:ui-sdk -->
+
