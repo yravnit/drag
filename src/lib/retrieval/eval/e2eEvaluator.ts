@@ -81,9 +81,11 @@ export function isE2EChunkRelevant(chunk: RetrievedChunk, evalCase: E2EEvalCase)
 export function extractCitations(text: string): number[] {
   const matches = text.matchAll(/\[(\d+)\]/g);
   const indices: number[] = [];
+  const seen = new Set<number>();
   for (const m of matches) {
     const idx = parseInt(m[1], 10);
-    if (!indices.includes(idx)) {
+    if (!seen.has(idx)) {
+      seen.add(idx);
       indices.push(idx);
     }
   }

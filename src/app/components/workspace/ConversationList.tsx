@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -14,7 +14,8 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { DropIndicator, moveItem, type DropPosition } from "./dragReorder";
+import { DropIndicator } from "./DropIndicator";
+import { useReorderList } from "./dragReorder";
 import type { ConversationThread, ReorderConversationsHandler } from "./types";
 
 export interface ConversationListProps {
@@ -27,6 +28,198 @@ export interface ConversationListProps {
   onRenameConversation?: (id: string, newTitle: string) => Promise<void>;
   onDeleteConversation?: (id: string) => Promise<void>;
   onReorderConversations?: ReorderConversationsHandler;
+}
+
+type ReorderHandleProps = ReturnType<typeof useReorderList<ConversationThread>>["handleProps"];
+
+function ChatSearchField({
+  value,
+  onChange,
+  onClear,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="relative mt-2 px-2">
+      <Search
+        className="pointer-events-none absolute top-1/2 left-4 size-3 -translate-y-1/2 text-ink-4"
+        aria-hidden
+      />
+      <input
+        type="text"
+        placeholder="Search chats..."
+        aria-label="Search chats"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-[8px] border border-line bg-surface py-1.5 pr-7 pl-7 text-xs text-ink transition-colors duration-150 placeholder:text-ink-4 focus:border-accent focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
+      />
+      {value && (
+        <button
+          type="button"
+          onClick={onClear}
+          aria-label="Clear chat search"
+          className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer rounded-[4px] p-0.5 text-ink-4 transition-colors duration-150 hover:text-ink"
+        >
+          <X className="size-3" aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
+function RenameThreadForm({
+  title,
+  disabled,
+  onTitleChange,
+  onSave,
+  onCancel,
+}: {
+  title: string;
+  disabled: boolean;
+  onTitleChange: (value: string) => void;
+  onSave: (e: React.FormEvent) => void;
+  onCancel: () => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Focus on mount. A declarative `autoFocus` prop is flagged for moving focus
+  // on load; this form only exists once the user chose "rename", so focusing its
+  // only field is the expected behavior.
+  useEffect(() => {
+    inputRef.current?.focus();
+    inputRef.current?.select();
+  }, []);
+
+  return (
+    <form
+      onSubmit={onSave}
+      className="flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-1.5"
+    >
+      <input
+        ref={inputRef}
+        type="text"
+        value={title}
+        onChange={(e) => onTitleChange(e.target.value)}
+        maxLength={100}
+        disabled={disabled}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onCancel();
+        }}
+        aria-label="Thread title"
+        className="flex-1 rounded-[4px] border border-line bg-surface-2 px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none disabled:opacity-60"
+      />
+      <button
+        type="submit"
+        disabled={disabled || !title.trim()}
+        aria-label="Save title"
+        title="Save title"
+        className="cursor-pointer rounded-[4px] p-1 text-accent-ink transition-colors duration-150 hover:bg-surface-3 disabled:opacity-50"
+      >
+        <Check className="size-3.5" aria-hidden />
+      </button>
+      <button
+        type="button"
+        onClick={onCancel}
+        disabled={disabled}
+        aria-label="Cancel rename"
+        title="Cancel"
+        className="cursor-pointer rounded-[4px] p-1 text-ink-4 transition-colors duration-150 hover:bg-surface-3 hover:text-ink disabled:opacity-50"
+      >
+        <X className="size-3.5" aria-hidden />
+      </button>
+    </form>
+  );
+}
+
+function ConversationRow({
+  conv,
+  isSelected,
+  isDragging,
+  dropPosition,
+  canReorder,
+  canRename,
+  canDelete,
+  handleProps,
+  onSelect,
+  onStartRename,
+  onDelete,
+}: {
+  conv: ConversationThread;
+  isSelected: boolean;
+  isDragging: boolean;
+  dropPosition: "top" | "bottom" | null;
+  canReorder: boolean;
+  canRename: boolean;
+  canDelete: boolean;
+  handleProps: ReorderHandleProps;
+  onSelect: (conv: ConversationThread) => void;
+  onStartRename: (conv: ConversationThread) => void;
+  onDelete: (conv: ConversationThread) => void;
+}) {
+  return (
+    <div
+      data-reorder-id={conv.id}
+      className={cn(
+        "group relative flex cursor-pointer items-center justify-between gap-1 rounded-control border border-transparent px-2 py-1.5 transition-[background-color,color,border-color,transform] duration-150 ease-out active:scale-[0.99] active:duration-75",
+        isSelected
+          ? "bg-rail-active font-semibold text-rail-active-ink"
+          : "text-ink-3 hover:bg-rail-hover hover:text-ink",
+        isDragging && "bg-rail-hover opacity-40",
+      )}
+    >
+      {dropPosition === "top" && <DropIndicator position="top" />}
+      {dropPosition === "bottom" && <DropIndicator position="bottom" />}
+
+      <div className="flex min-w-0 items-center gap-1.5">
+        {canReorder && (
+          <button
+            type="button"
+            {...handleProps(conv.id)}
+            aria-label={`Reorder ${conv.title}. Press the up or down arrow key to move it.`}
+            title="Drag to reorder"
+            onClick={(event) => event.stopPropagation()}
+            className="relative z-10 shrink-0 cursor-grab touch-none rounded-[4px] p-0.5 text-ink-4 opacity-60 transition-opacity duration-150 select-none group-hover:opacity-100 hover:bg-surface-2 hover:text-ink-2 focus-visible:opacity-100 active:cursor-grabbing"
+          >
+            <GripVertical className="size-3" aria-hidden />
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => onSelect(conv)}
+          aria-current={isSelected || undefined}
+          className="min-w-0 cursor-pointer truncate text-left text-[13px] tracking-[-0.02em] after:absolute after:inset-0"
+        >
+          {conv.title}
+        </button>
+      </div>
+
+      <div className="relative z-10 flex shrink-0 items-center gap-0.5 transition-opacity duration-150 focus-within:opacity-100 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
+        {canRename && (
+          <button
+            type="button"
+            onClick={() => onStartRename(conv)}
+            title="Rename conversation"
+            aria-label={`Rename ${conv.title}`}
+            className="cursor-pointer rounded-[4px] p-0.5 text-ink-4 transition-colors duration-150 hover:bg-surface-2 hover:text-ink"
+          >
+            <Pencil className="size-3" aria-hidden />
+          </button>
+        )}
+        {canDelete && (
+          <button
+            type="button"
+            onClick={() => onDelete(conv)}
+            title="Delete conversation"
+            aria-label={`Delete ${conv.title}`}
+            className="cursor-pointer rounded-[4px] p-0.5 text-ink-4 transition-colors duration-150 hover:bg-surface-2 hover:text-danger"
+          >
+            <Trash2 className="size-3" aria-hidden />
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function ConversationList({
@@ -48,13 +241,24 @@ export function ConversationList({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState("");
-  const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<{ id: string; position: DropPosition } | null>(
-    null,
-  );
 
   const repositoryId = conversations[0]?.repositoryId ?? "";
   const canReorder = Boolean(onReorderConversations) && repositoryId !== "";
+
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const filteredConversations = normalizedQuery
+    ? conversations.filter((conv) => conv.title.toLowerCase().includes(normalizedQuery))
+    : conversations;
+
+  const { draggedId, dropTarget, announcement, handleProps } = useReorderList({
+    items: filteredConversations,
+    enabled: canReorder,
+    onReorder: (ids) => {
+      if (!onReorderConversations || repositoryId === "") return;
+      onReorderConversations(repositoryId, ids);
+    },
+    label: (conv) => conv.title,
+  });
 
   const handleCreate = async () => {
     if (creating) return;
@@ -69,13 +273,7 @@ export function ConversationList({
     }
   };
 
-  const normalizedQuery = searchQuery.trim().toLowerCase();
-  const filteredConversations = normalizedQuery
-    ? conversations.filter((conv) => conv.title.toLowerCase().includes(normalizedQuery))
-    : conversations;
-
-  const startRename = (conv: ConversationThread, e: React.MouseEvent) => {
-    e.stopPropagation();
+  const startRename = (conv: ConversationThread) => {
     setEditingId(conv.id);
     setEditingTitle(conv.title);
   };
@@ -113,27 +311,6 @@ export function ConversationList({
 
   const pendingDeleteTitle = conversations.find((c) => c.id === pendingDeleteId)?.title;
 
-  const commitOrder = (ordered: ConversationThread[]) => {
-    if (!onReorderConversations || repositoryId === "") return;
-    onReorderConversations(
-      repositoryId,
-      ordered.map((conv) => conv.id),
-    );
-  };
-
-  const nudge = (index: number, offset: number) => {
-    const target = index + offset;
-    if (target < 0 || target >= filteredConversations.length) return;
-    const ordered = [...filteredConversations];
-    [ordered[index], ordered[target]] = [ordered[target], ordered[index]];
-    commitOrder(ordered);
-  };
-
-  const clearDrag = () => {
-    setDraggedId(null);
-    setDropTarget(null);
-  };
-
   return (
     <div className="mt-4">
       <div className="flex items-center justify-between px-2">
@@ -162,33 +339,17 @@ export function ConversationList({
       )}
 
       {conversations.length > 0 && (
-        <div className="relative mt-2 px-2">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-4 size-3 -translate-y-1/2 text-ink-4"
-            aria-hidden
-          />
-          <input
-            type="text"
-            placeholder="Search chats..."
-            aria-label="Search chats"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full rounded-[8px] border border-line bg-surface py-1.5 pr-7 pl-7 text-xs text-ink transition-colors duration-150 placeholder:text-ink-4 focus:border-accent focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0"
-          />
-          {searchQuery && (
-            <button
-              type="button"
-              onClick={() => setSearchQuery("")}
-              aria-label="Clear chat search"
-              className="absolute top-1/2 right-3 -translate-y-1/2 cursor-pointer rounded-[4px] p-0.5 text-ink-4 transition-colors duration-150 hover:text-ink"
-            >
-              <X className="size-3" aria-hidden />
-            </button>
-          )}
-        </div>
+        <ChatSearchField
+          value={searchQuery}
+          onChange={setSearchQuery}
+          onClear={() => setSearchQuery("")}
+        />
       )}
 
       <div className="mt-2 space-y-0.5">
+        <p className="sr-only" role="status">
+          {announcement}
+        </p>
         {error && conversations.length > 0 && (
           <div className="mx-2 mb-1 flex items-start gap-1.5 rounded-[4px] border border-danger-soft bg-danger-soft px-2 py-1.5 text-[11px] text-danger">
             <AlertCircle className="mt-px size-3 shrink-0" aria-hidden />
@@ -212,170 +373,39 @@ export function ConversationList({
             No chats match &quot;{searchQuery}&quot;
           </p>
         ) : (
-          filteredConversations.map((conv, index) => {
-            const isSelected = selectedConversation?.id === conv.id;
-            const isEditing = editingId === conv.id;
-            const isDragging = draggedId === conv.id;
-            const isDropTop = dropTarget?.id === conv.id && dropTarget.position === "top";
-            const isDropBottom = dropTarget?.id === conv.id && dropTarget.position === "bottom";
-
-            if (isEditing) {
+          filteredConversations.map((conv) => {
+            if (editingId === conv.id) {
               return (
-                <form
+                <RenameThreadForm
                   key={conv.id}
-                  onSubmit={(e) => handleSaveRename(conv.id, e)}
-                  className="flex items-center gap-1 rounded-control border border-line bg-surface px-2 py-1.5"
-                >
-                  <input
-                    type="text"
-                    value={editingTitle}
-                    onChange={(e) => setEditingTitle(e.target.value)}
-                    autoFocus
-                    maxLength={100}
-                    disabled={actionLoading}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") setEditingId(null);
-                    }}
-                    aria-label="Thread title"
-                    className="flex-1 rounded-[4px] border border-line bg-surface-2 px-2 py-1 text-xs text-ink focus:border-accent focus:outline-none disabled:opacity-60"
-                  />
-                  <button
-                    type="submit"
-                    disabled={actionLoading || !editingTitle.trim()}
-                    aria-label="Save title"
-                    title="Save title"
-                    className="cursor-pointer rounded-[4px] p-1 text-accent-ink transition-colors duration-150 hover:bg-surface-3 disabled:opacity-50"
-                  >
-                    <Check className="size-3.5" aria-hidden />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingId(null)}
-                    disabled={actionLoading}
-                    aria-label="Cancel rename"
-                    title="Cancel"
-                    className="cursor-pointer rounded-[4px] p-1 text-ink-4 transition-colors duration-150 hover:bg-surface-3 hover:text-ink disabled:opacity-50"
-                  >
-                    <X className="size-3.5" aria-hidden />
-                  </button>
-                </form>
+                  title={editingTitle}
+                  disabled={actionLoading}
+                  onTitleChange={setEditingTitle}
+                  onSave={(e) => handleSaveRename(conv.id, e)}
+                  onCancel={() => setEditingId(null)}
+                />
               );
             }
 
+            const isSelected = selectedConversation?.id === conv.id;
             return (
-              <div
+              <ConversationRow
                 key={conv.id}
-                draggable={canReorder}
-                onDragStart={(event) => {
-                  event.stopPropagation();
-                  event.dataTransfer.setData("text/plain", conv.id);
-                  event.dataTransfer.effectAllowed = "move";
-                  setDraggedId(conv.id);
+                conv={conv}
+                isSelected={isSelected}
+                isDragging={draggedId === conv.id}
+                dropPosition={dropTarget?.id === conv.id ? dropTarget.position : null}
+                canReorder={canReorder}
+                canRename={Boolean(onRenameConversation)}
+                canDelete={Boolean(onDeleteConversation)}
+                handleProps={handleProps}
+                onSelect={onSelectConversation}
+                onStartRename={startRename}
+                onDelete={(target) => {
+                  setActionError("");
+                  setPendingDeleteId(target.id);
                 }}
-                onDragEnd={clearDrag}
-                onDragOver={(event) => {
-                  if (!draggedId || draggedId === conv.id) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                  event.dataTransfer.dropEffect = "move";
-                  const bounds = event.currentTarget.getBoundingClientRect();
-                  setDropTarget({
-                    id: conv.id,
-                    position:
-                      event.clientY - bounds.top < bounds.height / 2 ? "top" : "bottom",
-                  });
-                }}
-                onDragLeave={(event) => {
-                  if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                    setDropTarget((prev) => (prev?.id === conv.id ? null : prev));
-                  }
-                }}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  event.stopPropagation();
-                  if (draggedId && dropTarget && draggedId !== conv.id) {
-                    commitOrder(
-                      moveItem(filteredConversations, draggedId, conv.id, dropTarget.position),
-                    );
-                  }
-                  clearDrag();
-                }}
-                onClick={() => onSelectConversation(conv)}
-                className={cn(
-                  "group relative flex cursor-pointer items-center justify-between gap-1 rounded-control border border-transparent px-2 py-1.5 transition-[background-color,color,border-color,transform] duration-150 ease-out active:scale-[0.99] active:duration-75",
-                  isSelected
-                    ? "bg-rail-active font-semibold text-rail-active-ink"
-                    : "text-ink-3 hover:bg-rail-hover hover:text-ink",
-                  isDragging && "bg-rail-hover opacity-40",
-                )}
-              >
-                {isDropTop && <DropIndicator position="top" />}
-                {isDropBottom && <DropIndicator position="bottom" />}
-
-                <div className="flex min-w-0 items-center gap-1.5">
-                  {canReorder && (
-                    <button
-                      type="button"
-                      draggable={false}
-                      tabIndex={0}
-                      aria-label={`Reorder ${conv.title}. Press the up or down arrow key to move it.`}
-                      title="Drag to reorder"
-                      onClick={(event) => event.stopPropagation()}
-                      onKeyDown={(event) => {
-                        event.stopPropagation();
-                        const offset =
-                          event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-                        if (offset === 0) return;
-                        event.preventDefault();
-                        nudge(index, offset);
-                      }}
-                      className="shrink-0 cursor-grab rounded-[4px] p-0.5 text-ink-4 opacity-60 transition-opacity duration-150 group-hover:opacity-100 hover:bg-surface-2 hover:text-ink-2 focus-visible:opacity-100 active:cursor-grabbing"
-                    >
-                      <GripVertical className="size-3" aria-hidden />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      onSelectConversation(conv);
-                    }}
-                    aria-current={isSelected || undefined}
-                    className="min-w-0 cursor-pointer truncate text-left text-[13px] tracking-[-0.02em]"
-                  >
-                    {conv.title}
-                  </button>
-                </div>
-
-                <div className="flex shrink-0 items-center gap-0.5 transition-opacity duration-150 focus-within:opacity-100 sm:opacity-0 sm:group-focus-within:opacity-100 sm:group-hover:opacity-100">
-                  {onRenameConversation && (
-                    <button
-                      type="button"
-                      onClick={(event) => startRename(conv, event)}
-                      title="Rename conversation"
-                      aria-label={`Rename ${conv.title}`}
-                      className="cursor-pointer rounded-[4px] p-0.5 text-ink-4 transition-colors duration-150 hover:bg-surface-2 hover:text-ink"
-                    >
-                      <Pencil className="size-3" aria-hidden />
-                    </button>
-                  )}
-                  {onDeleteConversation && (
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setActionError("");
-                        setPendingDeleteId(conv.id);
-                      }}
-                      title="Delete conversation"
-                      aria-label={`Delete ${conv.title}`}
-                      className="cursor-pointer rounded-[4px] p-0.5 text-ink-4 transition-colors duration-150 hover:bg-surface-2 hover:text-danger"
-                    >
-                      <Trash2 className="size-3" aria-hidden />
-                    </button>
-                  )}
-                </div>
-              </div>
+              />
             );
           })
         )}

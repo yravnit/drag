@@ -42,7 +42,7 @@ export function ThinkingBlock({
         </span>
       </CollapsibleTrigger>
 
-      <CollapsiblePanel className="mt-2 max-h-60 overflow-y-auto rounded-r-[6px] border-l-2 border-chat-line bg-chat-2 p-3 pl-3 font-mono text-xs leading-relaxed whitespace-pre-wrap text-chat-ink-2">
+      <CollapsiblePanel className="mt-2 rounded-r-[6px] border-l-2 border-chat-line bg-chat-2 p-3 pl-3 font-mono text-xs leading-relaxed break-words whitespace-pre-wrap text-chat-ink-2">
         {thinking}
       </CollapsiblePanel>
     </Collapsible>

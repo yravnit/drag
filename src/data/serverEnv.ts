@@ -28,7 +28,8 @@ export const serverEnv = createEnv({
     // null means "unmetered" downstream, so an unset variable must never mean unmetered.
     HOBBY_MONTHLY_QUERY_LIMIT: z.coerce.number().int().positive().default(250),
     // LLM configuration (NVIDIA NIM text generation API)
-    LLM_MODEL: z.string().default("minimaxai/minimax-m3"),
+    // Must be a model the provider still serves: minimax-m3 reached end of life and answers 410.
+    LLM_MODEL: z.string().default("nvidia/nemotron-3-ultra-550b-a55b"),
     LLM_BASE_URL: z.url().default("https://integrate.api.nvidia.com/v1"),
   },
   experimental__runtimeEnv: process.env,

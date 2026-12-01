@@ -1,11 +1,11 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Send, ShieldAlert, Loader2, Mic } from "lucide-react";
 import { Button } from "@ui-sdk/react/button";
 import { Textarea } from "@ui-sdk/react/textarea";
 import { Toggle } from "@ui-sdk/react/toggle";
-import { MAX_CHAT_MESSAGE_LENGTH, type ResponseMode } from "./types";
+import { MAX_CHAT_MESSAGE_LENGTH, type NvidiaModelOption, type ResponseMode } from "./types";
 import { ModelSelector } from "./ModelSelector";
 import { cn } from "@/lib/cn";
 
@@ -56,6 +56,13 @@ function getSpeechRecognition(): SpeechRecognitionCtor | null {
   return scope.SpeechRecognition ?? scope.webkitSpeechRecognition ?? null;
 }
 
+// Support cannot change while the page is mounted, so nothing ever fires. Reading it through
+// `useSyncExternalStore` keeps the first client render honest instead of flipping the button in
+// from a mount effect after hydration.
+const subscribeVoiceSupport = () => () => {};
+const getVoiceSupported = () => getSpeechRecognition() !== null;
+const getVoiceSupportedOnServer = () => false;
+
 interface ComposerProps {
   messageText: string;
   isStreaming: boolean;
@@ -66,6 +73,7 @@ interface ComposerProps {
   onSelectModel?: (modelId: string) => void;
   manuallyPicked?: boolean;
   onManualPick?: () => void;
+  models?: NvidiaModelOption[];
   responseMode?: ResponseMode;
   onResponseModeChange?: (mode: ResponseMode) => void;
   disabled?: boolean;
@@ -82,6 +90,7 @@ export function Composer({
   onSelectModel,
   manuallyPicked,
   onManualPick,
+  models,
   disabled = false,
   disabledReason,
 }: ComposerProps) {
@@ -93,7 +102,11 @@ export function Composer({
   const remaining = MAX_CHAT_MESSAGE_LENGTH - messageText.length;
   const showCounter = remaining <= MAX_CHAT_MESSAGE_LENGTH - COUNTER_THRESHOLD;
 
-  const [voiceSupported, setVoiceSupported] = useState(false);
+  const voiceSupported = useSyncExternalStore(
+    subscribeVoiceSupport,
+    getVoiceSupported,
+    getVoiceSupportedOnServer,
+  );
   const [recording, setRecording] = useState(false);
   const recognitionRef = useRef<SpeechRecognition | null>(null);
   const recordingRef = useRef(false);
@@ -105,10 +118,6 @@ export function Composer({
     textRef.current = messageText;
     onMessageChangeRef.current = onMessageChange;
   }, [messageText, onMessageChange]);
-
-  useEffect(() => {
-    setVoiceSupported(getSpeechRecognition() !== null);
-  }, []);
 
   useEffect(() => {
     if (!recording) return;
@@ -261,6 +270,7 @@ export function Composer({
                   dropdownPlacement="up"
                   manuallyPicked={manuallyPicked}
                   onManualPick={onManualPick}
+                  models={models}
                 />
               )}
             </div>

@@ -1,0 +1,75 @@
+import { useEffect } from "react";
+import type { Dispatch, SetStateAction } from "react";
+import type { StatusTracker, WorkspaceRepository } from "../../components/workspace/types";
+
+interface RepoStatusPollingOptions {
+  statusTracker: StatusTracker | null;
+  setStatusTracker: Dispatch<SetStateAction<StatusTracker | null>>;
+  setRepositories: Dispatch<SetStateAction<WorkspaceRepository[]>>;
+}
+
+/**
+ * Fetch status once for the selected repository, then poll only while indexing is still active.
+ * A ready repository never had its status fetched at all, so storage, file/chunk counts and the
+ * commit SHA stayed empty after a reload: `/api/repos` does not return them.
+ */
+export function useRepoStatusPolling({
+  statusTracker,
+  setStatusTracker,
+  setRepositories,
+}: RepoStatusPollingOptions) {
+  // Derived so the effect depends on primitives: the response replaces the whole tracker, so
+  // depending on the object itself would tear down and restart the poll on every response.
+  const trackedRepoId = statusTracker?.id ?? null;
+  const trackedStatus = statusTracker?.embeddingStatus ?? null;
+
+  useEffect(() => {
+    if (!trackedRepoId) return;
+
+    let cancelled = false;
+    const repoId = trackedRepoId;
+
+    const applyStatus = (data: StatusTracker) => {
+      if (cancelled) return;
+      setStatusTracker((prev) => (prev && prev.id === repoId ? data : prev));
+      setRepositories((prev) =>
+        prev.map((r) =>
+          r.id === repoId
+            ? {
+                ...r,
+                embeddingStatus: data.embeddingStatus,
+                indexedAt: data.indexedAt,
+                filesIndexed: data.filesIndexed,
+                chunksCount: data.chunksCount,
+                defaultBranch: data.defaultBranch ?? r.defaultBranch,
+                primaryLanguage: data.primaryLanguage ?? r.primaryLanguage,
+                headCommitSha: data.headCommitSha ?? r.headCommitSha,
+                totalSizeBytes: data.totalSizeBytes ?? r.totalSizeBytes,
+              }
+            : r,
+        ),
+      );
+    };
+
+    const fetchStatus = async () => {
+      try {
+        const res = await fetch(`/api/repos/${repoId}/status`);
+        if (res.ok) applyStatus(await res.json());
+      } catch (err) {
+        console.error("Error fetching repository status:", err);
+      }
+    };
+
+    fetchStatus();
+
+    // Poll only while work is outstanding; a terminal status has nothing left to watch.
+    const isActive = trackedStatus !== "ready" && trackedStatus !== "failed";
+    if (!isActive) return () => { cancelled = true; };
+
+    const interval = setInterval(fetchStatus, 2000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [trackedRepoId, trackedStatus, setStatusTracker, setRepositories]);
+}

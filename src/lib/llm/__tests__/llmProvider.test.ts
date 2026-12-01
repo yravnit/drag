@@ -70,13 +70,42 @@ describe("NimLLMProvider", () => {
     }
 
     expect(chunks).toEqual(["hello ", "stream"]);
-    expect(mockCreate).toHaveBeenCalledWith({
-      model: "mock-model",
-      messages: [{ role: "user", content: "hi" }],
-      temperature: 0.2,
-      max_tokens: 2048,
-      stream: true,
-    });
+    expect(mockCreate).toHaveBeenCalledWith(
+      {
+        model: "mock-model",
+        messages: [{ role: "user", content: "hi" }],
+        temperature: 0.2,
+        max_tokens: 2048,
+        stream: true,
+      },
+      expect.objectContaining({ signal: expect.any(AbortSignal) }),
+    );
+  });
+
+  it("fails the stream when the provider stops sending chunks", async () => {
+    vi.useFakeTimers();
+    try {
+      mockCreate.mockResolvedValueOnce({
+        [Symbol.asyncIterator]: () => ({ next: () => new Promise(() => {}) }),
+      });
+
+      const provider = new NimLLMProvider();
+      const stream = await provider.stream({
+        messages: [{ role: "user", content: "hi" }],
+      });
+
+      const consumed = (async () => {
+        for await (const _ of stream) {
+          // No chunks: the provider went quiet.
+        }
+      })();
+      const rejection = expect(consumed).rejects.toThrow(/stopped responding/);
+
+      await vi.advanceTimersByTimeAsync(60_001);
+      await rejection;
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("generate wraps reasoning_content in <think> tags when both reasoning and content exist", async () => {

@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/Badge";
 import { IconButton } from "@/components/ui/IconButton";
 import { Kbd } from "@/components/ui/Kbd";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
-import { useModalOverlay } from "@/components/ui/useModalOverlay";
 import { RepoList } from "./RepoList";
 import { ConversationList } from "./ConversationList";
 import type {
@@ -81,9 +80,31 @@ function SidebarImpl({
 }: SidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const mobilePanelRef = useRef<HTMLDivElement | null>(null);
+  const mobileDialogRef = useRef<HTMLDialogElement | null>(null);
 
-  useModalOverlay(isMobileOpen, mobilePanelRef, onCloseMobile);
+  // Native modal dialog: the top layer gives the focus trap, Escape handling and
+  // focus return, so the drawer keeps no manual scroll lock or overlay hook.
+  useEffect(() => {
+    const dialog = mobileDialogRef.current;
+    if (!dialog) return;
+    if (isMobileOpen && !dialog.open) {
+      dialog.showModal();
+    } else if (!isMobileOpen && dialog.open) {
+      dialog.close();
+    }
+  }, [isMobileOpen]);
+
+  useEffect(() => {
+    const dialog = mobileDialogRef.current;
+    if (!dialog) return;
+    const handleClose = () => onCloseMobile();
+    dialog.addEventListener("close", handleClose);
+    dialog.addEventListener("cancel", handleClose);
+    return () => {
+      dialog.removeEventListener("close", handleClose);
+      dialog.removeEventListener("cancel", handleClose);
+    };
+  }, [onCloseMobile]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -276,19 +297,23 @@ function SidebarImpl({
     <>
       <div className="hidden h-full md:flex">{content}</div>
 
-      {isMobileOpen && (
-        <div
-          ref={mobilePanelRef}
-          tabIndex={-1}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Workspace sidebar"
-          className="fixed inset-0 z-40 flex md:hidden"
-        >
-          <div className="fixed inset-0 bg-black/55 backdrop-blur-xs" onClick={onCloseMobile} />
-          <div className="relative z-50 flex h-full animate-slide-in-left">{content}</div>
-        </div>
-      )}
+      <dialog
+        ref={mobileDialogRef}
+        aria-label="Workspace sidebar"
+        className="fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden overscroll-contain border-0 bg-transparent p-0 [&::backdrop]:overflow-hidden [&::backdrop]:overscroll-contain [&::backdrop]:bg-transparent md:hidden"
+      >
+        {isMobileOpen && (
+          <>
+            <div className="relative z-50 flex h-full animate-slide-in-left">{content}</div>
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close sidebar"
+              className="fixed inset-0 z-0 cursor-default bg-black/55 backdrop-blur-xs"
+            />
+          </>
+        )}
+      </dialog>
     </>
   );
 }

@@ -30,7 +30,7 @@ function calculatePercentiles(latencies: number[]): {
   if (latencies.length === 0) {
     return { p50: 0, p95: 0, p99: 0, avg: 0, min: 0, max: 0 };
   }
-  const sorted = [...latencies].sort((a, b) => a - b);
+  const sorted = latencies.toSorted((a, b) => a - b);
   const min = sorted[0];
   const max = sorted[sorted.length - 1];
   const avg = sorted.reduce((a, b) => a + b, 0) / sorted.length;

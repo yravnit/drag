@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo } from "react";
 import { Check, ChevronDown, Cpu, Zap } from "lucide-react";
 import {
   Select,
@@ -18,15 +18,11 @@ interface ModelSelectorProps {
   dropdownPlacement?: "up" | "down";
   manuallyPicked?: boolean;
   onManualPick?: () => void;
-}
-
-/** Picks the verified model with the lowest probe latency; null when no model reports one. */
-function fastestModel(models: NvidiaModelOption[]): NvidiaModelOption | null {
-  return models.reduce<NvidiaModelOption | null>((best, model) => {
-    if (model.latencyMs === null) return best;
-    if (!best || best.latencyMs === null || model.latencyMs < best.latencyMs) return model;
-    return best;
-  }, null);
+  /**
+   * Verified model catalog, owned by `useNvidiaModels` in the workspace page. Undefined means the
+   * request is still in flight; an empty array means nothing is verified.
+   */
+  models?: NvidiaModelOption[];
 }
 
 function modelName(modelId: string): string {
@@ -38,54 +34,12 @@ export function ModelSelector({
   onSelectModel,
   defaultModelName = "Default LLM",
   dropdownPlacement = "down",
-  manuallyPicked: manuallyPickedProp,
   onManualPick,
+  models,
 }: ModelSelectorProps) {
-  const [nvidiaModels, setNvidiaModels] = useState<NvidiaModelOption[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [internalManuallyPicked, setInternalManuallyPicked] = useState(false);
-  const isManuallyPicked =
-    manuallyPickedProp !== undefined ? manuallyPickedProp : internalManuallyPicked;
-  const onSelectModelRef = useRef(onSelectModel);
-
-  useEffect(() => {
-    onSelectModelRef.current = onSelectModel;
-  }, [onSelectModel]);
-
-  // Fetch once. The old deps included the picked model, so every selection refetched the
-  // whole catalog just to re-check a default that only matters before the first pick.
-  useEffect(() => {
-    let isMounted = true;
-    setLoading(true);
-
-    fetch("/api/nvidia-models")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (!isMounted) return;
-        if (data?.models && Array.isArray(data.models)) {
-          setNvidiaModels(data.models as NvidiaModelOption[]);
-        }
-      })
-      .catch((err) => {
-        console.error("Failed to fetch NVIDIA models:", err);
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const fastest = fastestModel(nvidiaModels);
-    // The default model is the fastest verified one. A manual pick always wins,
-    // and with no latency reported the configured default LLM stays selected.
-    if (fastest && !isManuallyPicked && selectedModel === "default") {
-      onSelectModelRef.current(fastest.id);
-    }
-  }, [nvidiaModels, isManuallyPicked, selectedModel]);
+  // Rendered only, never fetched: the page owns the catalog so the selector can stay effect-free.
+  const nvidiaModels = useMemo(() => models ?? [], [models]);
+  const loading = models === undefined;
 
   const isDefault = selectedModel === "default" || !selectedModel;
   const displayLabel = isDefault ? defaultModelName : modelName(selectedModel);
@@ -104,7 +58,6 @@ export function ModelSelector({
   );
 
   const handleSelect = (modelId: string) => {
-    setInternalManuallyPicked(true);
     onManualPick?.();
     onSelectModel(modelId);
   };
@@ -165,10 +118,13 @@ export function ModelSelector({
               {loading && <span className="text-[10px] normal-case">loading...</span>}
             </div>
 
+            {/* Tall enough for the current catalog (~9 verified models) so the panel is not scrolled
+                on open with a half-cut row under the "LLMs" heading; still capped for a short
+                viewport or a much larger catalog. */}
             {nvidiaModels.length === 0 && !loading ? (
               <p className="px-3 py-2 text-[11px] text-ink-4">No models currently verified.</p>
             ) : (
-              <div className="scroll-thin max-h-48 overflow-y-auto">
+              <div className="scroll-thin max-h-[min(60vh,24rem)] overflow-y-auto">
                 {nvidiaModels.map((model) => {
                   const isSelected = selectedModel === model.id;
 

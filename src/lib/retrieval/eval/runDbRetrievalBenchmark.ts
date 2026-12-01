@@ -10,7 +10,7 @@ function percentile(sorted: number[], p: number): number {
 }
 
 function stats(latencies: number[], errors: number, durationMs: number, requests: number) {
-  const sorted = [...latencies].sort((a, b) => a - b);
+  const sorted = latencies.toSorted((a, b) => a - b);
   return {
     requests,
     errors,
@@ -62,10 +62,12 @@ async function main() {
     ? process.argv[process.argv.indexOf("--repo-id") + 1]
     : undefined;
 
-  const { db } = await import("@/db/db");
-  const { retrieveChunks } = await import("@/lib/retrieval/retriever");
-  const { repositories, chunks } = await import("@/db/schema");
-  const { eq, count } = await import("drizzle-orm");
+  const [{ db }, { retrieveChunks }, { repositories, chunks }, { eq, count }] = await Promise.all([
+    import("@/db/db"),
+    import("@/lib/retrieval/retriever"),
+    import("@/db/schema"),
+    import("drizzle-orm"),
+  ]);
 
   // pick repo
   let repoId = repoIdArg;

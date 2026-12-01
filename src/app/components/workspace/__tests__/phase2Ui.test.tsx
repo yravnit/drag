@@ -246,6 +246,7 @@ describe("Phase 2 UI Components", () => {
           selectedModel="default"
           onSelectModel={vi.fn()}
           defaultModelName="Default (minimax-m3)"
+          models={[]}
         />,
       );
 

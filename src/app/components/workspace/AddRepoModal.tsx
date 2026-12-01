@@ -14,6 +14,7 @@ interface AddRepoModalProps {
   onAddRepo: (url: string, branch?: string) => Promise<void>;
   githubRepos: GithubRepoOption[];
   githubLoading: boolean;
+  githubHasMore?: boolean;
   onLoadMoreGithub: () => void;
   repoAddLoading: boolean;
   repoAddError: string;
@@ -22,12 +23,189 @@ interface AddRepoModalProps {
   entitlements?: PlanUsageData["entitlements"] | null;
 }
 
+type Entitlements = NonNullable<AddRepoModalProps["entitlements"]>;
+
+function PolicyCard({
+  entitlements,
+  sizeLimitLabel,
+  branchPolicyLabel,
+}: {
+  entitlements: Entitlements;
+  sizeLimitLabel: string | null;
+  branchPolicyLabel: string | null;
+}) {
+  return (
+    <div className="space-y-2 rounded-card border border-line bg-surface-2 p-3.5 text-xs">
+      <h4 className="text-[10px] font-bold tracking-wider text-ink-4 uppercase">
+        Repository Policy ({entitlements.plan} plan)
+      </h4>
+      <div className="grid grid-cols-1 gap-2 font-mono text-[11px] text-ink-2 sm:grid-cols-2">
+        {sizeLimitLabel && (
+          <span className="flex items-center gap-1.5">
+            <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
+            {sizeLimitLabel}
+          </span>
+        )}
+        <span className="flex items-center gap-1.5">
+          <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
+          {formatLimit(entitlements.fileLimit)} files maximum
+        </span>
+        {branchPolicyLabel && (
+          <span className="flex items-center gap-1.5">
+            <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
+            {branchPolicyLabel}
+          </span>
+        )}
+        <span className="flex items-center gap-1.5">
+          <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
+          {entitlements.incrementalReindexAllowed
+            ? "incremental reindexing enabled"
+            : "incremental reindexing unavailable"}
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function BranchPicker({
+  branch,
+  branches,
+  branchesLoading,
+  isBranchAllowed,
+  allowedBranch,
+  disabled,
+  onBranchChange,
+}: {
+  branch: string;
+  branches: string[];
+  branchesLoading: boolean;
+  isBranchAllowed: boolean;
+  allowedBranch?: string;
+  disabled: boolean;
+  onBranchChange: (branch: string) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2">
+        <label
+          htmlFor="repo-branch-input"
+          className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-ink-4 uppercase"
+        >
+          <GitBranch className="size-3 shrink-0" aria-hidden />
+          <span>Branch</span>
+        </label>
+        <div className="flex items-center gap-1.5 font-mono text-[10px] text-ink-4">
+          {branchesLoading && <span className="animate-pulse text-accent-ink">fetching branches...</span>}
+          {!isBranchAllowed && <span>main branch only on Free plan</span>}
+          {isBranchAllowed && allowedBranch === "*" && <span>Any branch</span>}
+        </div>
+      </div>
+
+      <div className="relative">
+        <input
+          id="repo-branch-input"
+          type="text"
+          list="branch-options"
+          value={branch}
+          onChange={(e) => onBranchChange(e.target.value)}
+          placeholder="main"
+          disabled={!isBranchAllowed || disabled}
+          className={`w-full rounded-control border border-line bg-input px-3.5 py-2.5 font-mono text-xs transition-[border-color] duration-150 focus:outline-none ${
+            isBranchAllowed
+              ? "text-input-ink hover:border-line-2 focus:border-accent"
+              : "cursor-not-allowed text-ink-4 opacity-60"
+          }`}
+        />
+
+        {branches.length > 0 && (
+          <datalist id="branch-options">
+            {branches.map((b) => (
+              <option key={b} value={b} />
+            ))}
+          </datalist>
+        )}
+      </div>
+
+      {isBranchAllowed && branches.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+          <span className="text-[10px] text-ink-4">Quick select:</span>
+          {branches.slice(0, 6).map((b) => (
+            <button
+              key={b}
+              type="button"
+              onClick={() => onBranchChange(b)}
+              className={`cursor-pointer rounded-chip border px-2 py-0.5 font-mono text-[10px] transition-colors duration-150 active:scale-95 ${
+                branch === b
+                  ? "border-accent/40 bg-accent-soft text-accent-ink"
+                  : "border-line bg-surface text-ink-3 hover:bg-surface-3 hover:text-ink"
+              }`}
+            >
+              {b}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ManualUrlField({
+  value,
+  disabled,
+  onChange,
+  onSubmit,
+}: {
+  value: string;
+  disabled: boolean;
+  onChange: (value: string) => void;
+  onSubmit: () => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <label
+        htmlFor="repo-url-input"
+        className="text-[10px] font-bold tracking-wider text-ink-4 uppercase"
+      >
+        GitHub Repository URL
+      </label>
+      <input
+        id="repo-url-input"
+        type="text"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
+          onSubmit();
+        }}
+        placeholder="https://github.com/owner/repo"
+        disabled={disabled}
+        className="w-full rounded-control border border-line bg-input px-3.5 py-2.5 font-mono text-xs text-input-ink transition-[border-color] duration-150 placeholder:text-ink-4 hover:border-line-2 focus:border-accent focus:outline-none disabled:opacity-50"
+      />
+    </div>
+  );
+}
+
+function ErrorCard({ message }: { message: string }) {
+  return (
+    <div className="rounded-card border border-danger-soft bg-danger-soft p-3 text-xs whitespace-pre-line leading-relaxed text-danger">
+      <div className="flex items-center gap-2 font-semibold">
+        <AlertTriangle className="size-4 shrink-0" aria-hidden />
+        <span>Could not add repository</span>
+      </div>
+      <div className="mt-1 pl-6">{message}</div>
+    </div>
+  );
+}
+
 function AddRepoModalImpl({
   isOpen,
   onClose,
   onAddRepo,
   githubRepos,
   githubLoading,
+  githubHasMore = true,
   onLoadMoreGithub,
   repoAddLoading,
   repoAddError,
@@ -184,35 +362,11 @@ function AddRepoModalImpl({
         )}
 
         {entitlements && entitlements.plan !== "boss" && (
-          <div className="space-y-2 rounded-card border border-line bg-surface-2 p-3.5 text-xs">
-            <h4 className="text-[10px] font-bold tracking-wider text-ink-4 uppercase">
-              Repository Policy ({entitlements.plan} plan)
-            </h4>
-            <div className="grid grid-cols-1 gap-2 font-mono text-[11px] text-ink-2 sm:grid-cols-2">
-              {sizeLimitLabel && (
-                <span className="flex items-center gap-1.5">
-                  <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
-                  {sizeLimitLabel}
-                </span>
-              )}
-              <span className="flex items-center gap-1.5">
-                <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
-                {formatLimit(entitlements.fileLimit)} files maximum
-              </span>
-              {branchPolicyLabel && (
-                <span className="flex items-center gap-1.5">
-                  <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
-                  {branchPolicyLabel}
-                </span>
-              )}
-              <span className="flex items-center gap-1.5">
-                <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden />
-                {entitlements.incrementalReindexAllowed
-                  ? "incremental reindexing enabled"
-                  : "incremental reindexing unavailable"}
-              </span>
-            </div>
-          </div>
+          <PolicyCard
+            entitlements={entitlements}
+            sizeLimitLabel={sizeLimitLabel}
+            branchPolicyLabel={branchPolicyLabel}
+          />
         )}
 
         <div className="space-y-2">
@@ -232,7 +386,7 @@ function AddRepoModalImpl({
             onSelectRepo={handleSelectGithubRepo}
             onLoadMore={onLoadMoreGithub}
             onUpgrade={onUpgradeAccess}
-            hasMore={githubRepos.length % 15 === 0}
+            hasMore={githubHasMore}
           />
         </div>
 
@@ -245,100 +399,24 @@ function AddRepoModalImpl({
           </span>
         </div>
 
-        <div className="space-y-1.5">
-          <label
-            htmlFor="repo-url-input"
-            className="text-[10px] font-bold tracking-wider text-ink-4 uppercase"
-          >
-            GitHub Repository URL
-          </label>
-          <input
-            id="repo-url-input"
-            type="text"
-            value={manualUrl}
-            onChange={(e) => handleUrlChange(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void handleSubmit();
-            }}
-            placeholder="https://github.com/owner/repo"
-            disabled={repoAddLoading}
-            className="w-full rounded-control border border-line bg-input px-3.5 py-2.5 font-mono text-xs text-input-ink transition-[border-color] duration-150 placeholder:text-ink-4 hover:border-line-2 focus:border-accent focus:outline-none disabled:opacity-50"
-          />
-        </div>
+        <ManualUrlField
+          value={manualUrl}
+          disabled={repoAddLoading}
+          onChange={handleUrlChange}
+          onSubmit={() => void handleSubmit()}
+        />
 
-        <div className="space-y-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <label
-              htmlFor="repo-branch-input"
-              className="flex items-center gap-1.5 text-[10px] font-bold tracking-wider text-ink-4 uppercase"
-            >
-              <GitBranch className="size-3 shrink-0" aria-hidden />
-              <span>Branch</span>
-            </label>
-            <div className="flex items-center gap-1.5 font-mono text-[10px] text-ink-4">
-              {branchesLoading && (
-                <span className="animate-pulse text-accent-ink">fetching branches...</span>
-              )}
-              {!isBranchAllowed && <span>main branch only on Free plan</span>}
-              {isBranchAllowed && entitlements?.allowedBranch === "*" && <span>Any branch</span>}
-            </div>
-          </div>
+        <BranchPicker
+          branch={branch}
+          branches={branches}
+          branchesLoading={branchesLoading}
+          isBranchAllowed={isBranchAllowed}
+          allowedBranch={entitlements?.allowedBranch}
+          disabled={repoAddLoading}
+          onBranchChange={setBranch}
+        />
 
-          <div className="relative">
-            <input
-              id="repo-branch-input"
-              type="text"
-              list="branch-options"
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              placeholder="main"
-              disabled={!isBranchAllowed || repoAddLoading}
-              className={`w-full rounded-control border border-line bg-input px-3.5 py-2.5 font-mono text-xs transition-[border-color] duration-150 focus:outline-none ${
-                isBranchAllowed
-                  ? "text-input-ink hover:border-line-2 focus:border-accent"
-                  : "cursor-not-allowed text-ink-4 opacity-60"
-              }`}
-            />
-
-            {branches.length > 0 && (
-              <datalist id="branch-options">
-                {branches.map((b) => (
-                  <option key={b} value={b} />
-                ))}
-              </datalist>
-            )}
-          </div>
-
-          {isBranchAllowed && branches.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
-              <span className="text-[10px] text-ink-4">Quick select:</span>
-              {branches.slice(0, 6).map((b) => (
-                <button
-                  key={b}
-                  type="button"
-                  onClick={() => setBranch(b)}
-                  className={`cursor-pointer rounded-chip border px-2 py-0.5 font-mono text-[10px] transition-colors duration-150 active:scale-95 ${
-                    branch === b
-                      ? "border-accent/40 bg-accent-soft text-accent-ink"
-                      : "border-line bg-surface text-ink-3 hover:bg-surface-3 hover:text-ink"
-                  }`}
-                >
-                  {b}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-
-        {repoAddError && (
-          <div className="rounded-card border border-danger-soft bg-danger-soft p-3 text-xs whitespace-pre-line leading-relaxed text-danger">
-            <div className="flex items-center gap-2 font-semibold">
-              <AlertTriangle className="size-4 shrink-0" aria-hidden />
-              <span>Limit check</span>
-            </div>
-            <div className="mt-1 pl-6">{repoAddError}</div>
-          </div>
-        )}
+        {repoAddError && <ErrorCard message={repoAddError} />}
       </div>
     </Modal>
   );
