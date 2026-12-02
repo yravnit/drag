@@ -25,6 +25,8 @@ export interface ConversationListProps {
   error?: string | null;
   onSelectConversation: (conv: ConversationThread) => void;
   onCreateConversation: () => void | Promise<void>;
+  /** Shared pending-create lock; keeps "New" disabled while any create is still in flight. */
+  creatingConversation?: boolean;
   onRenameConversation?: (id: string, newTitle: string) => Promise<void>;
   onDeleteConversation?: (id: string) => Promise<void>;
   onReorderConversations?: ReorderConversationsHandler;
@@ -229,6 +231,7 @@ export function ConversationList({
   error,
   onSelectConversation,
   onCreateConversation,
+  creatingConversation = false,
   onRenameConversation,
   onDeleteConversation,
   onReorderConversations,
@@ -318,11 +321,11 @@ export function ConversationList({
         <button
           type="button"
           onClick={handleCreate}
-          disabled={creating}
+          disabled={creating || creatingConversation}
           className="flex cursor-pointer items-center gap-0.5 rounded-control px-1.5 py-0.5 text-[11px] font-semibold text-accent-ink transition-colors duration-150 hover:bg-rail-hover disabled:opacity-60"
           title="Start new conversation"
         >
-          {creating ? (
+          {creating || creatingConversation ? (
             <Loader2 className="size-3 animate-spin" aria-hidden />
           ) : (
             <Plus className="size-3" aria-hidden />

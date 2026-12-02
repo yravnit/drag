@@ -18,6 +18,8 @@ interface ChatStreamsOptions {
   responseMode: ResponseMode;
   messagesRequestIdRef: RefObject<number>;
   messageEditSeqRef: RefObject<Map<string, number>>;
+  /** Last server-confirmed content per message id; the value a failed edit rolls back to. */
+  confirmedContentRef: RefObject<Map<string, string>>;
   nextMessagesRequestId: () => number;
   setMessageText: Dispatch<SetStateAction<string>>;
   setMessagesList: Dispatch<SetStateAction<ChatMessage[]>>;
@@ -55,6 +57,7 @@ export function useChatStreams({
   responseMode,
   messagesRequestIdRef,
   messageEditSeqRef,
+  confirmedContentRef,
   nextMessagesRequestId,
   setMessageText,
   setMessagesList,
@@ -111,12 +114,14 @@ export function useChatStreams({
         const data = await res.json();
         const displayErr = quotaMessage(res.status, data) ?? (data.error || "Generation failed");
 
-        setChatError(displayErr);
         // Embedding, retrieval, and model-start failures are reported as HTTP errors after the
         // server has already saved the user turn and a failed assistant turn. Reload the saved
         // IDs instead of keeping the temporary assistant id, so a later retry can reuse that
-        // failed turn rather than inserting the question a second time.
+        // failed turn rather than inserting the question a second time. The error is scoped to
+        // this thread too: a failure from a turn the user has since left must not surface under
+        // the thread they are now reading.
         if (requestId === messagesRequestIdRef.current) {
+          setChatError(displayErr);
           setMessagesList((prev) =>
             prev.map((msg) =>
               msg.id === tempAssistantId
@@ -242,15 +247,16 @@ export function useChatStreams({
           const errText =
             quotaMessage(res.status, data) ?? (data.error || "Generation retry failed");
 
-          setChatError(errText);
-          if (requestId !== messagesRequestIdRef.current) return;
-          setMessagesList((prev) =>
-            prev.map((msg) =>
-              msg.id === failedMsg.id
-                ? { ...msg, status: "failed", content: errText }
-                : msg,
-            ),
-          );
+          if (requestId === messagesRequestIdRef.current) {
+            setChatError(errText);
+            setMessagesList((prev) =>
+              prev.map((msg) =>
+                msg.id === failedMsg.id
+                  ? { ...msg, status: "failed", content: errText }
+                  : msg,
+              ),
+            );
+          }
           setIsStreaming(false);
           return;
         }
@@ -361,15 +367,16 @@ export function useChatStreams({
           const errText =
             quotaMessage(res.status, data) ?? (data?.error || "Generation retry failed");
 
-          setChatError(errText);
-          if (requestId !== messagesRequestIdRef.current) return;
-          setMessagesList((prev) =>
-            prev.map((msg) =>
-              msg.id === targetMsg.id
-                ? { ...msg, status: "failed", content: errText }
-                : msg,
-            ),
-          );
+          if (requestId === messagesRequestIdRef.current) {
+            setChatError(errText);
+            setMessagesList((prev) =>
+              prev.map((msg) =>
+                msg.id === targetMsg.id
+                  ? { ...msg, status: "failed", content: errText }
+                  : msg,
+              ),
+            );
+          }
           setIsStreaming(false);
           return;
         }
@@ -442,7 +449,10 @@ export function useChatStreams({
       }
 
       const previousMessage = messagesList.find((msg) => msg.id === messageId);
-      const originalContent = previousMessage?.content ?? "";
+      // Roll back to the last server-confirmed text, not the current list value: that value may
+      // itself be an optimistic edit that has not been saved yet.
+      const originalContent =
+        confirmedContentRef.current.get(messageId) ?? previousMessage?.content ?? "";
 
       const editSeq = (messageEditSeqRef.current.get(messageId) ?? 0) + 1;
       messageEditSeqRef.current.set(messageId, editSeq);
@@ -470,6 +480,9 @@ export function useChatStreams({
                 ),
               );
             }
+          } else {
+            // Saved: this is now the confirmed baseline for the next rollback.
+            confirmedContentRef.current.set(messageId, trimmed);
           }
         } catch (err) {
           console.error("Failed to persist edited message:", err);
@@ -484,7 +497,14 @@ export function useChatStreams({
         }
       }
     },
-    [selectedConversation, messagesList, messageEditSeqRef, setMessagesList, setChatError],
+    [
+      selectedConversation,
+      messagesList,
+      messageEditSeqRef,
+      confirmedContentRef,
+      setMessagesList,
+      setChatError,
+    ],
   );
 
   return { handleSendMessage, handleRetryMessage, handleRegenerateMessage, handleEditMessage };

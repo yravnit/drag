@@ -17,6 +17,7 @@ interface ShellProps {
   onSelectConversation: (conv: unknown) => void;
   onMessageChange: (text: string) => void;
   onSendMessage: (event: unknown) => Promise<void>;
+  onRetryMessage?: (message: unknown) => void | Promise<void>;
   onEditMessage?: (content: string, messageId?: string) => void;
 }
 
@@ -426,5 +427,74 @@ describe("workspace request scoping", () => {
 
     // Stale network-error rollback should NOT restore "Original prompt"
     expect(shellProps.messages[0].content).toBe("Prompt edit 2");
+  });
+
+  it("reloads saved ids after a 5xx so a retry reuses the failed turn instead of re-inserting the prompt", async () => {
+    stubCommonRoutes();
+    const repo1Convs = [{ id: "convo-1", title: "Thread one", repositoryId: "repo-1" }];
+    const savedMessages = [
+      { id: "srv-user-1", role: "user", content: "the question", status: "completed" },
+      { id: "srv-a-1", role: "assistant", content: "", status: "failed" },
+    ];
+    routes["/api/conversations"] = async () => repo1Convs;
+    routes["/api/conversations/convo-1/messages"] = async () => savedMessages;
+
+    const chatBodies: Array<Record<string, unknown>> = [];
+    let chatCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url).split("?")[0];
+        if (path === "/api/chat") {
+          chatCalls++;
+          chatBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          if (chatCalls === 1) {
+            return {
+              ok: false,
+              status: 500,
+              json: async () => ({ error: "Generation failed" }),
+            } as unknown as Response;
+          }
+          return {
+            ok: true,
+            body: new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode("answer"));
+                controller.close();
+              },
+            }),
+          } as unknown as Response;
+        }
+        const route = routes[path];
+        if (!route) throw new Error(`unrouted fetch: ${url}`);
+        return { ok: true, json: async () => route() } as unknown as Response;
+      }),
+    );
+
+    await mount();
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      shellProps.onSelectConversation(repo1Convs[0]);
+    });
+    await act(async () => {
+      shellProps.onMessageChange("the question");
+    });
+    await act(async () => {
+      await shellProps.onSendMessage({ preventDefault: () => {} });
+    });
+
+    // The 5xx reload replaced the local `temp-*` bubbles with the server's saved rows.
+    expect(shellProps.messages.map((m) => m.id)).toEqual(["srv-user-1", "srv-a-1"]);
+
+    const failed = shellProps.messages.find((m) => m.id === "srv-a-1");
+    await act(async () => {
+      await shellProps.onRetryMessage?.(failed);
+    });
+
+    // Retry carries the saved id and `isRetry`, so the server reuses the failed turn rather than
+    // inserting the user prompt a second time.
+    expect(chatBodies[1]).toMatchObject({ isRetry: true, retryMessageId: "srv-a-1" });
   });
 });

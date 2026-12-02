@@ -10,9 +10,14 @@ import type {
 interface WorkspaceLoadersOptions {
   pendingRepoSelectionRef: RefObject<string | null>;
   confirmedRepoOrderRef: RefObject<string[]>;
-  confirmedConvOrderRef: RefObject<{ repositoryId: string; ids: string[] }>;
+  /** Last server-saved conversation order, kept per repository so another repo's load cannot clobber it. */
+  confirmedConvOrderRef: RefObject<Map<string, string[]>>;
+  /** Last server-confirmed content per message id, for rolling back a failed edit. */
+  confirmedContentRef: RefObject<Map<string, string>>;
+  reposRequestIdRef: RefObject<number>;
   convsRequestIdRef: RefObject<number>;
   messagesRequestIdRef: RefObject<number>;
+  nextReposRequestId: () => number;
   nextConvsRequestId: () => number;
   nextMessagesRequestId: () => number;
   setRepositories: Dispatch<SetStateAction<WorkspaceRepository[]>>;
@@ -34,8 +39,11 @@ export function useWorkspaceLoaders({
   pendingRepoSelectionRef,
   confirmedRepoOrderRef,
   confirmedConvOrderRef,
+  confirmedContentRef,
+  reposRequestIdRef,
   convsRequestIdRef,
   messagesRequestIdRef,
+  nextReposRequestId,
   nextConvsRequestId,
   nextMessagesRequestId,
   setRepositories,
@@ -51,11 +59,15 @@ export function useWorkspaceLoaders({
   setMessagesError,
   setPlanUsage,
 }: WorkspaceLoadersOptions) {
-  const loadUserRepos = useCallback(async () => {
+  const loadUserRepos = useCallback(async (requestId = nextReposRequestId()) => {
+    // Reject before touching loading state, so a superseded refresh cannot strand the spinner.
+    if (requestId !== reposRequestIdRef.current) return;
     setReposLoading(true);
     setReposError(null);
     try {
       const res = await fetch("/api/repos");
+      // A newer refresh (another add/delete) took over; this response is stale.
+      if (requestId !== reposRequestIdRef.current) return;
       if (res.ok) {
         const data = (await res.json()) as WorkspaceRepository[];
         setRepositories(data);
@@ -71,14 +83,17 @@ export function useWorkspaceLoaders({
         setReposError(data.error || "Failed to load repositories");
       }
     } catch (err) {
+      if (requestId !== reposRequestIdRef.current) return;
       console.error("Failed to load user repositories:", err);
       setReposError("Network error while loading repositories");
     } finally {
-      setReposLoading(false);
+      if (requestId === reposRequestIdRef.current) setReposLoading(false);
     }
   }, [
     pendingRepoSelectionRef,
     confirmedRepoOrderRef,
+    reposRequestIdRef,
+    nextReposRequestId,
     setRepositories,
     setReposLoading,
     setReposError,
@@ -108,10 +123,12 @@ export function useWorkspaceLoaders({
             const fresh = threads.find((conv) => conv.id === prev.id);
             return fresh && fresh.title !== prev.title ? fresh : prev;
           });
-          confirmedConvOrderRef.current = {
-            repositoryId: repoId,
-            ids: threads.map((conv) => conv.id),
-          };
+          // Keyed by repository: a later load for another repo must not erase the order a failed
+          // reorder needs to roll back to.
+          confirmedConvOrderRef.current.set(
+            repoId,
+            threads.map((conv) => conv.id),
+          );
         } else {
           setConvsError(data.error || "Failed to load conversations");
         }
@@ -147,6 +164,10 @@ export function useWorkspaceLoaders({
         if (requestId !== messagesRequestIdRef.current) return;
         if (res.ok) {
           setMessages(data);
+          // Server-loaded content is the confirmed baseline a failed edit rolls back to.
+          for (const msg of data as ChatMessage[]) {
+            confirmedContentRef.current.set(msg.id, msg.content);
+          }
         } else {
           setMessagesError(data.error || "Failed to load messages");
         }
@@ -161,6 +182,7 @@ export function useWorkspaceLoaders({
     [
       messagesRequestIdRef,
       nextMessagesRequestId,
+      confirmedContentRef,
       setMessages,
       setMessagesLoading,
       setMessagesError,

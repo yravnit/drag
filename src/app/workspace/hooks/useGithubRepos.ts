@@ -11,11 +11,16 @@ export function useGithubRepos() {
   const [githubHasMore, setGithubHasMore] = useState(true);
   // Only read by the "Load more" handler, never rendered, so it must not be state.
   const githubPageRef = useRef(1);
+  // Bumped on every page-1 load so a superseded request (an earlier page-1, or a "load more"
+  // racing a reopen of the modal) cannot append or overwrite the current generation's list.
+  const generationRef = useRef(0);
 
   const loadGithubRepos = useCallback(async (page = 1) => {
+    const generation = page === 1 ? ++generationRef.current : generationRef.current;
     setGithubLoading(true);
     try {
       const res = await fetch(`/api/github/repos?page=${page}&per_page=15`);
+      if (generation !== generationRef.current) return;
       if (res.ok) {
         const data = await res.json();
         if (page === 1) {
@@ -27,9 +32,10 @@ export function useGithubRepos() {
         setGithubHasMore(Array.isArray(data) && data.length === 15);
       }
     } catch (err) {
+      if (generation !== generationRef.current) return;
       console.error("Failed to fetch Github repositories:", err);
     } finally {
-      setGithubLoading(false);
+      if (generation === generationRef.current) setGithubLoading(false);
     }
   }, []);
 

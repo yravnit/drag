@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 interface RepoDeleteDialogProps {
@@ -14,6 +14,19 @@ interface RepoDeleteDialogProps {
 export function RepoDeleteDialog({ pendingDelete, onDelete, onCancel }: RepoDeleteDialogProps) {
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // A failed delete keeps its message up while the prompt stays open, but it must not follow the
+  // user to a later confirmation: clear it whenever the prompt opens for a different repository or
+  // closes.
+  useEffect(() => {
+    setError(null);
+  }, [pendingDelete?.id]);
+
+  // The header close button, backdrop and Escape all route through onCancel, so a slow DELETE
+  // cannot be dismissed out from under its own request.
+  const handleCancel = () => {
+    if (!deleting) onCancel();
+  };
 
   const handleConfirm = async () => {
     if (!pendingDelete) return;
@@ -37,7 +50,7 @@ export function RepoDeleteDialog({ pendingDelete, onDelete, onCancel }: RepoDele
       error={error}
       pending={pendingDelete !== null && deleting}
       onConfirm={handleConfirm}
-      onCancel={onCancel}
+      onCancel={handleCancel}
     />
   );
 }

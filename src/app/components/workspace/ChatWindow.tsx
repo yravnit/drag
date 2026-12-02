@@ -175,7 +175,8 @@ function IndexingCard({
         </p>
         {elapsedSeconds > 180 && (
           <p className="text-[11px] text-chat-ink-3 leading-relaxed">
-            Indexing is taking longer than expected. Large repositories can take a few minutes, or you can restart the job.
+            Indexing is taking longer than expected. Large repositories can take a few minutes
+            {isStale ? ", or you can restart the job." : "."}
           </p>
         )}
         {isStale && (

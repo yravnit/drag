@@ -148,7 +148,8 @@ export default function Home() {
     repositoriesList, setRepositoriesList, reposLoading, setReposLoading, reposError, setReposError,
     selectedRepo, setSelectedRepo, pendingRepoDelete, setPendingRepoDelete, conversationsList,
     setConversationsList, convsLoading, setConvsLoading, convsError, setConvsError,
-    selectedConversation, setSelectedConversation, creatingConversation, setCreatingConversation,
+    selectedConversation, setSelectedConversation, pendingConversationCreates,
+    setPendingConversationCreates,
     messagesList, setMessagesList, messagesLoading, setMessagesLoading, messagesError,
     setMessagesError, isAddingRepo, setIsAddingRepo, repoAddLoading, setRepoAddLoading, repoAddError,
     setRepoAddError, statusTracker, setStatusTracker, messageText, setMessageText, isStreaming,
@@ -165,15 +166,23 @@ export default function Home() {
   const nvidiaModels = useNvidiaModels();
   const activeModel = resolveSelectedModel(selectedModel, isModelManuallyPicked, nvidiaModels);
 
-  const { convsRequestIdRef, messagesRequestIdRef, nextConvsRequestId, nextMessagesRequestId } =
-    useRequestIds(setMessagesLoading);
+  const {
+    reposRequestIdRef,
+    convsRequestIdRef,
+    messagesRequestIdRef,
+    nextReposRequestId,
+    nextConvsRequestId,
+    nextMessagesRequestId,
+  } = useRequestIds(setMessagesLoading);
 
   // Order the server last acknowledged for each list; the only thing a failed reorder may restore.
   const confirmedRepoOrderRef = useRef<string[]>([]);
-  const confirmedConvOrderRef = useRef<{ repositoryId: string; ids: string[] }>({
-    repositoryId: "",
-    ids: [],
-  });
+  // Per-repository conversation order, so a load for another repository cannot erase the order a
+  // failed reorder needs to roll back to.
+  const confirmedConvOrderRef = useRef<Map<string, string[]>>(new Map());
+  // Last server-confirmed content per message id, for rolling back a failed edit over an
+  // optimistic value.
+  const confirmedContentRef = useRef<Map<string, string>>(new Map());
 
   const { handleReorderRepositories, handleReorderConversations } = useReorderLists({
     conversations: conversationsList,
@@ -194,8 +203,9 @@ export default function Home() {
   const pendingRepoSelectionRef = useRef<string | null>(null);
 
   const { loadUserRepos, loadConversations, loadMessages, loadPlanUsage } = useWorkspaceLoaders({
-    pendingRepoSelectionRef, confirmedRepoOrderRef, confirmedConvOrderRef, convsRequestIdRef,
-    messagesRequestIdRef, nextConvsRequestId, nextMessagesRequestId,
+    pendingRepoSelectionRef, confirmedRepoOrderRef, confirmedConvOrderRef, confirmedContentRef,
+    reposRequestIdRef, convsRequestIdRef, messagesRequestIdRef, nextReposRequestId,
+    nextConvsRequestId, nextMessagesRequestId,
     setRepositories: setRepositoriesList, setReposLoading, setReposError, setSelectedRepo,
     setConversations: setConversationsList, setConvsLoading, setConvsError, setSelectedConversation,
     setMessages: setMessagesList, setMessagesLoading, setMessagesError, setPlanUsage,
@@ -206,20 +216,20 @@ export default function Home() {
       selectedConversation, selectedRepo, messagesList, messageText, isStreaming,
       selectedModel: activeModel, responseMode, messagesRequestIdRef, nextMessagesRequestId,
       setMessageText, setMessagesList, setIsStreaming, setChatError, loadMessages, loadConversations,
-      loadPlanUsage, messageEditSeqRef,
+      loadPlanUsage, messageEditSeqRef, confirmedContentRef,
     });
 
   const { handleAddRepo, handleRetryRepo, handleDeleteRepo } = useRepoActions({
-    planUsage, selectedRepo, statusTracker, confirmedRepoOrderRef,
+    planUsage, selectedRepo, statusTracker, pendingRepoSelectionRef,
     setRepositories: setRepositoriesList, setSelectedRepo, setStatusTracker, setIsAddingRepo,
     setRepoAddLoading, setRepoAddError, setPendingRepoDelete, loadUserRepos, loadPlanUsage,
   });
 
   const { handleCreateConversation, handleRenameConversation, handleDeleteConversation } =
     useConversationActions({
-      selectedRepo, conversations: conversationsList, selectedConversation,
-      setConversations: setConversationsList, setSelectedConversation, setMessages: setMessagesList,
-      setCreatingConversation, loadConversations,
+      selectedRepo, conversations: conversationsList,
+      setConversations: setConversationsList, setSelectedConversation,
+      setCreatingConversation: setPendingConversationCreates, loadConversations,
     });
 
   useRepoStatusPolling({ statusTracker, setStatusTracker, setRepositories: setRepositoriesList });
@@ -230,44 +240,107 @@ export default function Home() {
   const sessionUserId = session?.user?.id;
   const selectedConversationId = selectedConversation?.id ?? null;
 
+  const previousSessionUserRef = useRef<string | undefined>(undefined);
+
   // Load user repositories and plan usage on session ready. `?repo=<id>&q=<prompt>` deep-links open
   // that repository selected and prefill the composer; read once, off `window`, because the page is
   // also rendered without a query string.
   useEffect(() => {
     if (!sessionUserId) return;
+    // A different user signed in on this still-mounted page: wipe the previous user's workspace
+    // state and supersede their in-flight loads before fetching the new user's data, so a late
+    // response cannot restore the old user's repositories or threads.
+    if (
+      previousSessionUserRef.current !== undefined &&
+      previousSessionUserRef.current !== sessionUserId
+    ) {
+      nextReposRequestId();
+      nextConvsRequestId();
+      nextMessagesRequestId();
+      setRepositoriesList([]);
+      setSelectedRepo(null);
+      setConversationsList([]);
+      setSelectedConversation(null);
+      setMessagesList([]);
+      setStatusTracker(null);
+      setReposError(null);
+      setConvsError(null);
+      setMessagesError(null);
+    }
+    previousSessionUserRef.current = sessionUserId;
     const params = new URLSearchParams(window.location.search);
     pendingRepoSelectionRef.current = params.get("repo");
     const prompt = params.get("q");
     if (prompt) setMessageText(prompt.slice(0, MAX_CHAT_MESSAGE_LENGTH));
     loadUserRepos();
     loadPlanUsage();
-  }, [sessionUserId, loadUserRepos, loadPlanUsage, pendingRepoSelectionRef, setMessageText]);
+  }, [
+    sessionUserId, loadUserRepos, loadPlanUsage, pendingRepoSelectionRef, setMessageText,
+    nextReposRequestId, nextConvsRequestId, nextMessagesRequestId, setRepositoriesList,
+    setSelectedRepo, setConversationsList, setSelectedConversation, setMessagesList,
+    setStatusTracker, setReposError, setConvsError, setMessagesError,
+  ]);
 
-  // Repository switch resets the thread view, then loads the repository's conversations.
+  // Repository switch resets the thread view and seeds the tracker. The effect depends on the
+  // `selectedRepo` object (a retry replaces it at the same id), but the reset only runs when the
+  // repository *id* actually changes, so a status-only update does not drop the open thread.
+  const prevSelectedRepoIdRef = useRef<string | null>(null);
   useEffect(() => {
-    nextMessagesRequestId();
-    if (selectedRepo) {
-      loadConversations(selectedRepo.id, nextConvsRequestId());
-      setSelectedConversation(null);
-      setMessagesList([]);
-      setStatusTracker({
-        id: selectedRepo.id,
-        embeddingStatus: selectedRepo.embeddingStatus || "processing",
-        indexedAt: selectedRepo.indexedAt,
-        filesIndexed: selectedRepo.filesIndexed,
-        chunksCount: selectedRepo.chunksCount,
-        defaultBranch: selectedRepo.defaultBranch,
-        primaryLanguage: selectedRepo.primaryLanguage,
-      });
-    } else {
-      setConversationsList([]);
-      setSelectedConversation(null);
-      setMessagesList([]);
-      setStatusTracker(null);
+    const repo = selectedRepo;
+    const repoId = repo?.id ?? null;
+    const repoChanged = prevSelectedRepoIdRef.current !== repoId;
+    prevSelectedRepoIdRef.current = repoId;
+
+    if (repoChanged) {
+      nextMessagesRequestId();
+      if (repo) {
+        loadConversations(repo.id, nextConvsRequestId());
+        setSelectedConversation(null);
+        setMessagesList([]);
+        setStatusTracker({
+          id: repo.id,
+          embeddingStatus: repo.embeddingStatus || "processing",
+          indexedAt: repo.indexedAt,
+          filesIndexed: repo.filesIndexed,
+          chunksCount: repo.chunksCount,
+          defaultBranch: repo.defaultBranch,
+          primaryLanguage: repo.primaryLanguage,
+        });
+      } else {
+        // Advance the conversation request id and clear loading/error so a pending load for a
+        // just-deleted repository cannot update the list or publish an error afterwards.
+        nextConvsRequestId();
+        setConvsLoading(false);
+        setConvsError(null);
+        setConversationsList([]);
+        setSelectedConversation(null);
+        setMessagesList([]);
+        setStatusTracker(null);
+      }
+      return;
+    }
+
+    // Same repository, new snapshot: refresh the status fields (a retry flips it to processing)
+    // without touching the active thread or its messages.
+    if (repo) {
+      setStatusTracker((prev) =>
+        prev && prev.id === repo.id
+          ? {
+              ...prev,
+              embeddingStatus: repo.embeddingStatus || prev.embeddingStatus,
+              indexedAt: repo.indexedAt ?? prev.indexedAt,
+              filesIndexed: repo.filesIndexed ?? prev.filesIndexed,
+              chunksCount: repo.chunksCount ?? prev.chunksCount,
+              defaultBranch: repo.defaultBranch ?? prev.defaultBranch,
+              primaryLanguage: repo.primaryLanguage ?? prev.primaryLanguage,
+            }
+          : prev,
+      );
     }
   }, [
     selectedRepo, loadConversations, nextConvsRequestId, nextMessagesRequestId,
-    setConversationsList, setMessagesList, setSelectedConversation, setStatusTracker,
+    setConversationsList, setConvsLoading, setConvsError, setMessagesList, setSelectedConversation,
+    setStatusTracker,
   ]);
 
   // Thread switch: keyed on the id, not the object, so refreshing a title snapshot for the same
@@ -369,7 +442,8 @@ export default function Home() {
       onLoadMoreGithub={loadMoreGithub}
       onSelectConversation={setSelectedConversation}
       onCreateConversation={handleCreateConversation}
-      creatingConversation={creatingConversation}
+      creatingConversation={pendingConversationCreates > 0}
+      onRetryRepos={loadUserRepos}
       onRenameConversation={handleRenameConversation}
       onDeleteConversation={handleDeleteConversation}
       onReorderRepositories={handleReorderRepositories}

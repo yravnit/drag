@@ -28,8 +28,8 @@ interface ReorderListsOptions {
   setConvsError: Dispatch<SetStateAction<string | null>>;
   /** Order the server last acknowledged for repositories; the only thing a failed write restores. */
   confirmedRepoOrderRef: RefObject<string[]>;
-  /** Same, for the conversations of one repository. */
-  confirmedConvOrderRef: RefObject<{ repositoryId: string; ids: string[] }>;
+  /** Same, for the conversations of each repository, keyed by repository id. */
+  confirmedConvOrderRef: RefObject<Map<string, string[]>>;
 }
 
 /**
@@ -100,13 +100,12 @@ export function useReorderLists({
             body: JSON.stringify({ repositoryId, orderedIds: complete }),
           });
           if (!res.ok) throw new Error("Could not save the chat order.");
-          confirmedConvOrderRef.current = { repositoryId, ids: complete };
+          confirmedConvOrderRef.current.set(repositoryId, complete);
         })
         .catch((err: unknown) => {
-          const confirmed = confirmedConvOrderRef.current;
+          const confirmed = confirmedConvOrderRef.current.get(repositoryId);
           if (writeId !== convOrderSeqRef.current) return;
-          if (confirmed.repositoryId !== repositoryId) return;
-          setConversations((prev) => orderByIds(prev, confirmed.ids));
+          if (confirmed) setConversations((prev) => orderByIds(prev, confirmed));
           setConvsError(err instanceof Error ? err.message : "Could not save the chat order.");
         });
     },

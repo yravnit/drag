@@ -62,6 +62,7 @@ export interface WorkspaceShellProps {
   onSelectConversation: (conv: ConversationThread) => void;
   onCreateConversation: () => void | Promise<void>;
   creatingConversation?: boolean;
+  onRetryRepos?: () => void;
   onRenameConversation?: (id: string, newTitle: string) => Promise<void>;
   onDeleteConversation?: (id: string) => Promise<void>;
   onReorderRepositories?: ReorderRepositoriesHandler;
@@ -126,6 +127,7 @@ export function WorkspaceShell({
   onSelectConversation,
   onCreateConversation,
   creatingConversation,
+  onRetryRepos,
   onRenameConversation,
   onDeleteConversation,
   onReorderRepositories,
@@ -214,6 +216,8 @@ export function WorkspaceShell({
         onOpenAddModal={onOpenAddModal}
         onSelectConversation={onSelectConversation}
         onCreateConversation={onCreateConversation}
+        creatingConversation={creatingConversation}
+        onRetryRepos={onRetryRepos}
         onRenameConversation={onRenameConversation}
         onDeleteConversation={onDeleteConversation}
         onReorderRepositories={onReorderRepositories}

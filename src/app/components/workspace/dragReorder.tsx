@@ -51,7 +51,9 @@ export function useReorderList<T extends { id: string }>({
     null,
   );
   const [announcement, setAnnouncement] = useState("");
-  const dragRef = useRef<{ id: string; pointerId: number } | null>(null);
+  // `list` is the row's container, used to tell "over a gap inside the list" (keep the marker)
+  // from "dragged off the list entirely" (invalidate the pending target).
+  const dragRef = useRef<{ id: string; pointerId: number; list: HTMLElement | null } | null>(null);
 
   const end = useCallback(() => {
     dragRef.current = null;
@@ -87,8 +89,9 @@ export function useReorderList<T extends { id: string }>({
   const handleProps = (id: string) => ({
     onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
       if (!enabled || event.button !== 0 || !event.isPrimary) return;
+      const list = event.currentTarget.closest<HTMLElement>("[data-reorder-id]")?.parentElement;
       event.currentTarget.setPointerCapture(event.pointerId);
-      dragRef.current = { id, pointerId: event.pointerId };
+      dragRef.current = { id, pointerId: event.pointerId, list: list ?? null };
       setDraggedId(id);
       setDropTarget(null);
       setAnnouncement("");
@@ -100,8 +103,21 @@ export function useReorderList<T extends { id: string }>({
         .elementFromPoint(event.clientX, event.clientY)
         ?.closest<HTMLElement>("[data-reorder-id]");
       const targetId = row?.dataset.reorderId;
-      // A gap between rows keeps the last marker; the drag's own slot clears it.
-      if (!targetId) return;
+      if (!targetId) {
+        // A gap between rows keeps the last marker, but leaving the list invalidates it so a
+        // release elsewhere cannot commit the last hovered row.
+        const list = drag.list;
+        if (list) {
+          const rect = list.getBoundingClientRect();
+          const inside =
+            event.clientX >= rect.left &&
+            event.clientX <= rect.right &&
+            event.clientY >= rect.top &&
+            event.clientY <= rect.bottom;
+          if (!inside) setDropTarget(null);
+        }
+        return;
+      }
       if (targetId === drag.id) {
         setDropTarget(null);
         return;
@@ -115,8 +131,18 @@ export function useReorderList<T extends { id: string }>({
     onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
       const drag = dragRef.current;
       if (!drag || event.pointerId !== drag.pointerId) return;
-      if (dropTarget && dropTarget.id !== drag.id) {
-        commitMove(drag.id, dropTarget.id, dropTarget.position);
+      // Resolve the drop from the release point instead of the last rendered marker. The pointer
+      // is captured, so a release outside the list still fires here, and a stale `dropTarget`
+      // would commit a move the user dragged away from.
+      const row = document
+        .elementFromPoint(event.clientX, event.clientY)
+        ?.closest<HTMLElement>("[data-reorder-id]");
+      const targetId = row?.dataset.reorderId;
+      if (row && targetId && targetId !== drag.id) {
+        const bounds = row.getBoundingClientRect();
+        const position: DropPosition =
+          event.clientY - bounds.top < bounds.height / 2 ? "top" : "bottom";
+        commitMove(drag.id, targetId, position);
       }
       end();
     },

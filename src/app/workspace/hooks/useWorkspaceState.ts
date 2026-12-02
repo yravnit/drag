@@ -31,7 +31,9 @@ export function useWorkspaceState() {
   const [convsError, setConvsError] = useState<string | null>(null);
 
   const [selectedConversation, setSelectedConversation] = useState<ConversationThread | null>(null);
-  const [creatingConversation, setCreatingConversation] = useState(false);
+  // Count, not boolean: overlapping creates must keep the composer and "New" locked until the
+  // last one settles.
+  const [pendingConversationCreates, setPendingConversationCreates] = useState(0);
 
   const [messagesList, setMessagesList] = useState<ChatMessage[]>([]);
   const [messagesLoading, setMessagesLoading] = useState(false);
@@ -75,8 +77,8 @@ export function useWorkspaceState() {
     setConvsError,
     selectedConversation,
     setSelectedConversation,
-    creatingConversation,
-    setCreatingConversation,
+    pendingConversationCreates,
+    setPendingConversationCreates,
     messagesList,
     setMessagesList,
     messagesLoading,

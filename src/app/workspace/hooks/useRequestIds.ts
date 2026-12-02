@@ -15,8 +15,10 @@ import type { Dispatch, SetStateAction } from "react";
  * cannot strand the spinner on the current thread.
  */
 export function useRequestIds(setMessagesLoading: Dispatch<SetStateAction<boolean>>) {
+  const reposRequestIdRef = useRef(0);
   const convsRequestIdRef = useRef(0);
   const messagesRequestIdRef = useRef(0);
+  const nextReposRequestId = useCallback(() => ++reposRequestIdRef.current, []);
   const nextConvsRequestId = useCallback(() => ++convsRequestIdRef.current, []);
   const nextMessagesRequestId = useCallback(() => {
     // Bumping the id supersedes an in-flight history load, whose `finally` is now skipped because
@@ -27,5 +29,12 @@ export function useRequestIds(setMessagesLoading: Dispatch<SetStateAction<boolea
     return ++messagesRequestIdRef.current;
   }, [setMessagesLoading]);
 
-  return { convsRequestIdRef, messagesRequestIdRef, nextConvsRequestId, nextMessagesRequestId };
+  return {
+    reposRequestIdRef,
+    convsRequestIdRef,
+    messagesRequestIdRef,
+    nextReposRequestId,
+    nextConvsRequestId,
+    nextMessagesRequestId,
+  };
 }

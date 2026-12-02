@@ -24,6 +24,8 @@ export interface RepoListProps {
   onRetryRepo: (repo: WorkspaceRepository) => void | Promise<void>;
   onOpenAddModal: () => void;
   onReorderRepositories?: ReorderRepositoriesHandler;
+  /** Refetch the repository list after a failed load, without repeating the add/delete action. */
+  onRetryRepos?: () => void;
 }
 
 export function RepoList({
@@ -36,6 +38,7 @@ export function RepoList({
   onRetryRepo,
   onOpenAddModal,
   onReorderRepositories,
+  onRetryRepos,
 }: RepoListProps) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
@@ -86,6 +89,15 @@ export function RepoList({
       <div className="mx-2 rounded-control border border-danger-soft bg-danger-soft p-3 text-center">
         <AlertCircle className="mx-auto mb-1 size-4 text-danger" aria-hidden />
         <p className="text-xs text-danger">{error}</p>
+        {onRetryRepos && (
+          <button
+            type="button"
+            onClick={onRetryRepos}
+            className="mt-2 cursor-pointer text-xs font-semibold text-accent-ink transition-colors duration-150 hover:underline active:scale-95"
+          >
+            Retry
+          </button>
+        )}
       </div>
     );
   }
@@ -113,7 +125,16 @@ export function RepoList({
       {error && (
         <div className="mx-2 mb-1 flex items-start gap-1.5 rounded-control border border-danger-soft bg-danger-soft px-2 py-1.5 text-[11px] text-danger">
           <AlertCircle className="mt-px size-3 shrink-0" aria-hidden />
-          <span>{error}</span>
+          <span className="flex-1">{error}</span>
+          {onRetryRepos && (
+            <button
+              type="button"
+              onClick={onRetryRepos}
+              className="shrink-0 cursor-pointer font-semibold underline transition-opacity duration-150 hover:opacity-80"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 

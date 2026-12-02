@@ -1,6 +1,6 @@
+import { useCallback, useEffect, useRef } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type {
-  ChatMessage,
   ConversationThread,
   WorkspaceRepository,
 } from "../../components/workspace/types";
@@ -8,11 +8,10 @@ import type {
 interface ConversationActionsOptions {
   selectedRepo: WorkspaceRepository | null;
   conversations: ConversationThread[];
-  selectedConversation: ConversationThread | null;
   setConversations: Dispatch<SetStateAction<ConversationThread[]>>;
   setSelectedConversation: Dispatch<SetStateAction<ConversationThread | null>>;
-  setMessages: Dispatch<SetStateAction<ChatMessage[]>>;
-  setCreatingConversation: Dispatch<SetStateAction<boolean>>;
+  /** Count of in-flight creates; a nonzero count keeps the composer and "New" locked. */
+  setCreatingConversation: Dispatch<SetStateAction<number>>;
   loadConversations: (repoId: string, requestId?: number) => Promise<void>;
 }
 
@@ -20,25 +19,33 @@ interface ConversationActionsOptions {
 export function useConversationActions({
   selectedRepo,
   conversations,
-  selectedConversation,
   setConversations,
   setSelectedConversation,
-  setMessages,
   setCreatingConversation,
   loadConversations,
 }: ConversationActionsOptions) {
-  const handleCreateConversation = async () => {
+  // Lives for the hook's lifetime and tracks the *current* repository view. The async create
+  // completion reads it to tell whether the user is still on the repository it was started for.
+  const selectedRepoIdRef = useRef<string | null>(selectedRepo?.id ?? null);
+  const selectedRepoId = selectedRepo?.id ?? null;
+  useEffect(() => {
+    selectedRepoIdRef.current = selectedRepoId;
+  }, [selectedRepoId]);
+
+  const handleCreateConversation = useCallback(async () => {
     if (!selectedRepo) return;
+    const repoId = selectedRepo.id;
     // The POST takes a beat. Without this flag the composer stays bound to the thread the user is
     // trying to leave, so typing straight after "New" sends the question to the previous thread and
-    // it vanishes when the new (empty) thread takes over.
-    setCreatingConversation(true);
+    // it vanishes when the new (empty) thread takes over. Counted, not a boolean, so one create
+    // finishing cannot unlock the controls while another is still pending.
+    setCreatingConversation((count) => count + 1);
     try {
       const res = await fetch("/api/conversations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          repositoryId: selectedRepo.id,
+          repositoryId: repoId,
           title: `Conversation ${conversations.length + 1}`,
         }),
       });
@@ -47,16 +54,21 @@ export function useConversationActions({
         throw new Error(data.error || "Could not start a new chat.");
       }
       const data = await res.json();
-      await loadConversations(selectedRepo.id);
-      setSelectedConversation({
-        id: data.conversationId,
-        title: data.title,
-        repositoryId: selectedRepo.id,
-      });
+      // Only refresh and select the new thread if this operation still owns the repository view.
+      // If the user switched while the POST was in flight, loading repo A here would replace the
+      // current repository's threads and select a thread from the wrong repo.
+      if (selectedRepoIdRef.current === repoId) {
+        await loadConversations(repoId);
+        setSelectedConversation({
+          id: data.conversationId,
+          title: data.title,
+          repositoryId: repoId,
+        });
+      }
     } finally {
-      setCreatingConversation(false);
+      setCreatingConversation((count) => Math.max(count - 1, 0));
     }
-  };
+  }, [selectedRepo, conversations.length, setCreatingConversation, loadConversations, setSelectedConversation]);
 
   const handleRenameConversation = async (convId: string, newTitle: string) => {
     try {
@@ -69,9 +81,11 @@ export function useConversationActions({
         setConversations((prev) =>
           prev.map((c) => (c.id === convId ? { ...c, title: newTitle } : c)),
         );
-        if (selectedConversation?.id === convId) {
-          setSelectedConversation((prev) => (prev ? { ...prev, title: newTitle } : null));
-        }
+        // Compare inside the updater: `selectedConversation` here is a render-time closure that may
+        // be stale, and it must not rename whichever thread is selected now.
+        setSelectedConversation((prev) =>
+          prev && prev.id === convId ? { ...prev, title: newTitle } : prev,
+        );
       }
     } catch (err) {
       console.error("Failed to rename conversation:", err);
@@ -87,10 +101,10 @@ export function useConversationActions({
       throw new Error(data.error || "Could not delete this chat.");
     }
     setConversations((prev) => prev.filter((c) => c.id !== convId));
-    if (selectedConversation?.id === convId) {
-      setSelectedConversation(null);
-      setMessages([]);
-    }
+    // Only clear the selection if the deleted thread is still the one selected: deleting A must
+    // not clear a newly selected B. The page's selection effect clears the messages when this
+    // actually nulls the selection.
+    setSelectedConversation((prev) => (prev && prev.id === convId ? null : prev));
   };
 
   return { handleCreateConversation, handleRenameConversation, handleDeleteConversation };

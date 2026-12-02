@@ -174,9 +174,12 @@ function ManualUrlField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key !== "Enter") return;
+          // An IME confirming a candidate fires Enter with keyCode 229. Bail before
+          // preventDefault so the candidate is accepted instead of submitting a half-composed URL.
+          if (e.key !== "Enter" || e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) {
+            return;
+          }
           e.preventDefault();
-          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
           onSubmit();
         }}
         placeholder="https://github.com/owner/repo"

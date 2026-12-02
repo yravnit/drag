@@ -9,8 +9,8 @@ interface RepoActionsOptions {
   planUsage: PlanUsageData | null;
   selectedRepo: WorkspaceRepository | null;
   statusTracker: StatusTracker | null;
-  /** Order the server last acknowledged; refreshed after every list fetch. */
-  confirmedRepoOrderRef: RefObject<string[]>;
+  /** Repo id the next list refresh should select, so an add can select it without a second GET. */
+  pendingRepoSelectionRef: RefObject<string | null>;
   setRepositories: Dispatch<SetStateAction<WorkspaceRepository[]>>;
   setSelectedRepo: Dispatch<SetStateAction<WorkspaceRepository | null>>;
   setStatusTracker: Dispatch<SetStateAction<StatusTracker | null>>;
@@ -27,7 +27,7 @@ export function useRepoActions({
   planUsage,
   selectedRepo,
   statusTracker,
-  confirmedRepoOrderRef,
+  pendingRepoSelectionRef,
   setRepositories,
   setSelectedRepo,
   setStatusTracker,
@@ -81,17 +81,11 @@ export function useRepoActions({
         chunksCount: 0,
       });
 
-      // Fetch refreshed repo list and select the newly added repo
-      const res2 = await fetch("/api/repos");
-      if (res2.ok) {
-        const list = (await res2.json()) as WorkspaceRepository[];
-        setRepositories(list);
-        confirmedRepoOrderRef.current = list.map((repo) => repo.id);
-        const found = list.find((r) => r.id === data.repositoryId);
-        if (found) {
-          setSelectedRepo(found);
-        }
-      }
+      // Refetch through the shared loader: a failed GET then surfaces as a retryable list error
+      // instead of being swallowed, and the loader selects the new repository by id, so the
+      // successful POST is never repeated just to refresh.
+      pendingRepoSelectionRef.current = data.repositoryId;
+      await loadUserRepos();
     } catch (err) {
       setRepoAddError(
         err instanceof Error && err.message ? err.message : "An unexpected error occurred",
@@ -120,14 +114,16 @@ export function useRepoActions({
       setRepositories((prev) =>
         prev.map((r) => (r.id === repo.id ? { ...r, embeddingStatus: "processing" } : r)),
       );
-      if (selectedRepo?.id === repo.id) {
-        setStatusTracker({
-          id: repo.id,
-          embeddingStatus: "processing",
-          indexedAt: repo.indexedAt,
-        });
-        setSelectedRepo((prev) => (prev ? { ...prev, embeddingStatus: "processing" } : null));
-      }
+      // Guard against the *live* selection at update time, not the selection captured before the
+      // POST: the user may have switched repositories while the retry was in flight.
+      setStatusTracker((prev) =>
+        prev && prev.id === repo.id
+          ? { id: repo.id, embeddingStatus: "processing", indexedAt: repo.indexedAt }
+          : prev,
+      );
+      setSelectedRepo((prev) =>
+        prev && prev.id === repo.id ? { ...prev, embeddingStatus: "processing" } : prev,
+      );
     } catch (err) {
       console.error("Failed to retry repository indexing:", err);
       throw err;

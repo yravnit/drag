@@ -39,6 +39,8 @@ interface SidebarProps {
   onOpenAddModal: () => void;
   onSelectConversation: (conv: ConversationThread) => void;
   onCreateConversation: () => void | Promise<void>;
+  creatingConversation?: boolean;
+  onRetryRepos?: () => void;
   onRenameConversation?: (id: string, newTitle: string) => Promise<void>;
   onDeleteConversation?: (id: string) => Promise<void>;
   onReorderRepositories?: ReorderRepositoriesHandler;
@@ -68,6 +70,8 @@ function SidebarImpl({
   onOpenAddModal,
   onSelectConversation,
   onCreateConversation,
+  creatingConversation,
+  onRetryRepos,
   onRenameConversation,
   onDeleteConversation,
   onReorderRepositories,
@@ -93,6 +97,18 @@ function SidebarImpl({
       dialog.close();
     }
   }, [isMobileOpen]);
+
+  // The drawer is `md:hidden`, so crossing into desktop while it is open would leave it open in
+  // the top layer (page inert, focus trapped behind a hidden panel). Close it there.
+  useEffect(() => {
+    if (!isMobileOpen) return;
+    const media = window.matchMedia("(min-width: 768px)");
+    const onChange = () => {
+      if (media.matches) onCloseMobile();
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [isMobileOpen, onCloseMobile]);
 
   useEffect(() => {
     const dialog = mobileDialogRef.current;
@@ -213,6 +229,7 @@ function SidebarImpl({
           onRetryRepo={onRetryRepo}
           onOpenAddModal={onOpenAddModal}
           onReorderRepositories={handleReorderRepositories}
+          onRetryRepos={onRetryRepos}
         />
 
         {selectedRepo && (
@@ -223,6 +240,7 @@ function SidebarImpl({
             error={convsError}
             onSelectConversation={selectConversation}
             onCreateConversation={onCreateConversation}
+            creatingConversation={creatingConversation}
             onRenameConversation={onRenameConversation}
             onDeleteConversation={onDeleteConversation}
             onReorderConversations={onReorderConversations}
@@ -304,7 +322,9 @@ function SidebarImpl({
       >
         {isMobileOpen && (
           <>
-            <div className="relative z-50 flex h-full animate-slide-in-left">{content}</div>
+            {/* w-fit: without it the wrapper spans the dialog width and swallows taps meant for
+                the backdrop button, so the drawer cannot be dismissed by tapping outside it. */}
+            <div className="relative z-50 flex h-full w-fit animate-slide-in-left">{content}</div>
             <button
               type="button"
               onClick={onCloseMobile}

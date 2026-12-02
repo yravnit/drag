@@ -60,16 +60,22 @@ export function useRepoStatusPolling({
       }
     };
 
-    fetchStatus();
-
     // Poll only while work is outstanding; a terminal status has nothing left to watch.
     const isActive = trackedStatus !== "ready" && trackedStatus !== "failed";
-    if (!isActive) return () => { cancelled = true; };
 
-    const interval = setInterval(fetchStatus, 2000);
+    // Self-scheduling instead of setInterval: a slow request cannot overlap the next poll, so a
+    // stale response can never apply after a newer one. A terminal status gets exactly one read.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      await fetchStatus();
+      if (cancelled || !isActive) return;
+      timer = setTimeout(tick, 2000);
+    };
+    void tick();
+
     return () => {
       cancelled = true;
-      clearInterval(interval);
+      if (timer) clearTimeout(timer);
     };
   }, [trackedRepoId, trackedStatus, setStatusTracker, setRepositories]);
 }

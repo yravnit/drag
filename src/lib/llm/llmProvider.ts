@@ -154,6 +154,17 @@ export class NimLLMProvider implements LLMProvider {
         }
       } finally {
         clearTimeout(idleTimer);
+        // Abort the provider request when the generator is finished or abandoned, so an early
+        // consumer break (a title call hitting its limit, a disconnected answer loop) stops the
+        // upstream fetch instead of leaking it. Aborting an already completed response is
+        // harmless. Then close the underlying iterator so the SDK releases the stream.
+        controller.abort();
+        try {
+          await iterator.return?.();
+        } catch {
+          // Best-effort cleanup: the request may already be aborted, and a close failure must not
+          // mask the generator's own completion or error.
+        }
       }
     }
 

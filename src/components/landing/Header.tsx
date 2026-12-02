@@ -38,6 +38,19 @@ export function Header() {
     }
   }, [mobileOpen]);
 
+  // The dialog is `md:hidden`, so resizing across the desktop breakpoint hides it while it stays
+  // open in the top layer, which leaves the page inert and focus trapped behind a hidden panel.
+  // Close and reset when the viewport crosses into desktop.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const media = window.matchMedia("(min-width: 768px)");
+    const onChange = () => {
+      if (media.matches) closeMobile();
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [mobileOpen, closeMobile]);
+
   useEffect(() => {
     const dialog = mobileNavRef.current;
     if (!dialog) return;
