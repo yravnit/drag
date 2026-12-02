@@ -9,6 +9,9 @@ type Message = { id: string; content: string };
 
 /** The subset of WorkspaceShell props these tests drive. */
 interface ShellProps {
+  isStreaming?: boolean;
+  creatingConversation?: boolean;
+  onCreateConversation?: () => void | Promise<void>;
   conversations: Array<{ id: string; title: string; repositoryId: string }>;
   messages: Message[];
   messagesLoading: boolean;
@@ -566,5 +569,160 @@ describe("workspace request scoping", () => {
       await shellProps.onSendMessage({ preventDefault: () => {} });
     });
     expect(chatBodies[1].model).toBeUndefined();
+  });
+
+  it("does not let the previous account's stream clear the new account's streaming lock", async () => {
+    stubCommonRoutes();
+    const repo1Convs = [{ id: "convo-1", title: "Thread one", repositoryId: "repo-1" }];
+    routes["/api/conversations"] = async () => repo1Convs;
+    routes["/api/conversations/convo-1/messages"] = async () => [];
+
+    const firstClose = deferred<void>();
+    const secondClose = deferred<void>();
+    let chatCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url).split("?")[0];
+        if (path === "/api/chat") {
+          chatCalls++;
+          const gate = chatCalls === 1 ? firstClose : secondClose;
+          return {
+            ok: true,
+            body: new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode("answer"));
+                void gate.promise.then(() => controller.close());
+              },
+            }),
+          } as unknown as Response;
+        }
+        const route = routes[path];
+        if (!route) throw new Error(`unrouted fetch: ${url}`);
+        void init;
+        return { ok: true, json: async () => route() } as unknown as Response;
+      }),
+    );
+
+    await mount();
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      shellProps.onSelectConversation(repo1Convs[0]);
+    });
+    await act(async () => {
+      shellProps.onMessageChange("account one question");
+    });
+    await act(async () => {
+      void shellProps.onSendMessage({ preventDefault: () => {} });
+    });
+    expect(shellProps.isStreaming).toBe(true);
+
+    // Account one signs out and account two signs in on the same mounted page.
+    mockUseSession.mockReturnValue({
+      data: { user: { id: "u2", name: "n2", email: "e2", image: null } },
+      isPending: false,
+    });
+    await act(async () => {
+      shellProps.onMessageChange("trigger");
+    });
+    expect(shellProps.isStreaming).toBe(false);
+
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      shellProps.onSelectConversation(repo1Convs[0]);
+    });
+    await act(async () => {
+      shellProps.onMessageChange("account two question");
+    });
+    await act(async () => {
+      void shellProps.onSendMessage({ preventDefault: () => {} });
+    });
+    expect(shellProps.isStreaming).toBe(true);
+
+    // Account one's stream settles now. It must not release account two's lock.
+    await act(async () => {
+      firstClose.resolve();
+    });
+    expect(shellProps.isStreaming).toBe(true);
+
+    await act(async () => {
+      secondClose.resolve();
+    });
+    expect(shellProps.isStreaming).toBe(false);
+  });
+
+  it("does not let the previous account's create release the new account's create lock", async () => {
+    stubCommonRoutes();
+    const repo1Convs = [{ id: "convo-1", title: "Thread one", repositoryId: "repo-1" }];
+    routes["/api/conversations/convo-1/messages"] = async () => [];
+    routes["/api/conversations/c-2/messages"] = async () => [];
+
+    const firstCreate = deferred<void>();
+    const secondCreate = deferred<void>();
+    let createCalls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url).split("?")[0];
+        if (path === "/api/conversations" && init?.method === "POST") {
+          createCalls++;
+          const gate = createCalls === 1 ? firstCreate : secondCreate;
+          await gate.promise;
+          return {
+            ok: true,
+            json: async () => ({ conversationId: `c-${createCalls}`, title: `New ${createCalls}` }),
+          } as unknown as Response;
+        }
+        if (path === "/api/conversations") {
+          return { ok: true, json: async () => repo1Convs } as unknown as Response;
+        }
+        const route = routes[path];
+        if (!route) throw new Error(`unrouted fetch: ${url}`);
+        void init;
+        return { ok: true, json: async () => route() } as unknown as Response;
+      }),
+    );
+
+    await mount();
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      void shellProps.onCreateConversation?.();
+    });
+    expect(shellProps.creatingConversation).toBe(true);
+
+    // Account one signs out and account two signs in on the same mounted page.
+    mockUseSession.mockReturnValue({
+      data: { user: { id: "u2", name: "n2", email: "e2", image: null } },
+      isPending: false,
+    });
+    await act(async () => {
+      shellProps.onMessageChange("trigger");
+    });
+    expect(shellProps.creatingConversation).toBe(false);
+
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_TWO);
+    });
+    await act(async () => {
+      void shellProps.onCreateConversation?.();
+    });
+    expect(shellProps.creatingConversation).toBe(true);
+
+    // Account one's create settles now. It must not release account two's create lock.
+    await act(async () => {
+      firstCreate.resolve();
+    });
+    expect(shellProps.creatingConversation).toBe(true);
+
+    await act(async () => {
+      secondCreate.resolve();
+    });
+    expect(shellProps.creatingConversation).toBe(false);
   });
 });

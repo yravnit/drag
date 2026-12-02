@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from "react";
-import type { Dispatch, SetStateAction } from "react";
+import type { Dispatch, RefObject, SetStateAction } from "react";
 import type {
   ConversationThread,
   WorkspaceRepository,
@@ -12,6 +12,8 @@ interface ConversationActionsOptions {
   setSelectedConversation: Dispatch<SetStateAction<ConversationThread | null>>;
   /** Count of in-flight creates; a nonzero count keeps the composer and "New" locked. */
   setCreatingConversation: Dispatch<SetStateAction<number>>;
+  /** Live account id, so a create started under another account cannot release the new one's lock. */
+  sessionUserIdRef: RefObject<string | undefined>;
   loadConversations: (repoId: string, requestId?: number) => Promise<void>;
 }
 
@@ -22,6 +24,7 @@ export function useConversationActions({
   setConversations,
   setSelectedConversation,
   setCreatingConversation,
+  sessionUserIdRef,
   loadConversations,
 }: ConversationActionsOptions) {
   // Lives for the hook's lifetime and tracks the *current* repository view. The async create
@@ -35,6 +38,7 @@ export function useConversationActions({
   const handleCreateConversation = useCallback(async () => {
     if (!selectedRepo) return;
     const repoId = selectedRepo.id;
+    const accountId = sessionUserIdRef.current;
     // The POST takes a beat. Without this flag the composer stays bound to the thread the user is
     // trying to leave, so typing straight after "New" sends the question to the previous thread and
     // it vanishes when the new (empty) thread takes over. Counted, not a boolean, so one create
@@ -69,9 +73,14 @@ export function useConversationActions({
         });
       }
     } finally {
-      setCreatingConversation((count) => Math.max(count - 1, 0));
+      // The account-change reset can zero the shared count while this create is still running.
+      // Only the account that started it may release the lock, or an old create would unlock the
+      // new account's composer mid-create.
+      if (sessionUserIdRef.current === accountId) {
+        setCreatingConversation((count) => Math.max(count - 1, 0));
+      }
     }
-  }, [selectedRepo, conversations.length, setCreatingConversation, loadConversations, setSelectedConversation]);
+  }, [selectedRepo, conversations.length, setCreatingConversation, sessionUserIdRef, loadConversations, setSelectedConversation]);
 
   const handleRenameConversation = async (convId: string, newTitle: string) => {
     try {

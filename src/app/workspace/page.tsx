@@ -220,7 +220,8 @@ export default function Home() {
   const { handleSendMessage, handleRetryMessage, handleRegenerateMessage, handleEditMessage } =
     useChatStreams({
       selectedConversation, selectedRepo, messagesList, messageText, isStreaming,
-      selectedModel: activeModel, responseMode, messagesRequestIdRef, nextMessagesRequestId,
+      selectedModel: activeModel, responseMode, sessionUserIdRef, messagesRequestIdRef,
+      nextMessagesRequestId,
       setMessageText, setMessagesList, setIsStreaming, setChatError, loadMessages, loadConversations,
       loadPlanUsage, messageEditSeqRef, confirmedContentRef,
     });
@@ -235,7 +236,7 @@ export default function Home() {
     useConversationActions({
       selectedRepo, conversations: conversationsList,
       setConversations: setConversationsList, setSelectedConversation,
-      setCreatingConversation: setPendingConversationCreates, loadConversations,
+      setCreatingConversation: setPendingConversationCreates, sessionUserIdRef, loadConversations,
     });
 
   useRepoStatusPolling({ statusTracker, setStatusTracker, setRepositories: setRepositoriesList });

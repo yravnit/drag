@@ -16,6 +16,8 @@ interface ChatStreamsOptions {
   isStreaming: boolean;
   selectedModel: string;
   responseMode: ResponseMode;
+  /** Live account id, so a stream started under another account cannot clear the new one's lock. */
+  sessionUserIdRef: RefObject<string | undefined>;
   messagesRequestIdRef: RefObject<number>;
   messageEditSeqRef: RefObject<Map<string, number>>;
   /** Last server-confirmed content per message id; the value a failed edit rolls back to. */
@@ -55,6 +57,7 @@ export function useChatStreams({
   isStreaming,
   selectedModel,
   responseMode,
+  sessionUserIdRef,
   messagesRequestIdRef,
   messageEditSeqRef,
   confirmedContentRef,
@@ -67,6 +70,16 @@ export function useChatStreams({
   loadConversations,
   loadPlanUsage,
 }: ChatStreamsOptions) {
+  // The streaming lock is shared by the account currently on screen. An older account's stream
+  // settling must not release a newer account's lock, which the account-change reset can hand to
+  // a different user while the old request is still running.
+  const clearStreamingFor = useCallback(
+    (accountId: string | undefined) => {
+      if (sessionUserIdRef.current === accountId) setIsStreaming(false);
+    },
+    [sessionUserIdRef, setIsStreaming],
+  );
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedConversation || !messageText.trim() || isStreaming) return;
@@ -76,6 +89,7 @@ export function useChatStreams({
     // switches conversations while the response is still arriving.
     const conversationId = selectedConversation.id;
     const requestId = nextMessagesRequestId();
+    const accountId = sessionUserIdRef.current;
     setMessageText("");
     setChatError("");
     setIsStreaming(true);
@@ -141,7 +155,7 @@ export function useChatStreams({
             await loadMessages(conversationId, requestId);
           }
         }
-        setIsStreaming(false);
+        clearStreamingFor(accountId);
         return;
       }
 
@@ -197,7 +211,7 @@ export function useChatStreams({
         await loadMessages(conversationId, requestId);
       }
     } finally {
-      setIsStreaming(false);
+      clearStreamingFor(accountId);
     }
   };
 
@@ -227,6 +241,7 @@ export function useChatStreams({
       const isSavedMessage = !failedMsg.id.startsWith("temp-");
       const conversationId = selectedConversation.id;
       const requestId = nextMessagesRequestId();
+      const accountId = sessionUserIdRef.current;
 
       setIsStreaming(true);
       setChatError("");
@@ -277,7 +292,7 @@ export function useChatStreams({
               await loadMessages(conversationId, requestId);
             }
           }
-          setIsStreaming(false);
+          clearStreamingFor(accountId);
           return;
         }
 
@@ -323,7 +338,7 @@ export function useChatStreams({
           await loadMessages(conversationId, requestId);
         }
       } finally {
-        setIsStreaming(false);
+        clearStreamingFor(accountId);
       }
     },
     [
@@ -332,11 +347,13 @@ export function useChatStreams({
       messagesList,
       selectedModel,
       responseMode,
+      sessionUserIdRef,
       messagesRequestIdRef,
       nextMessagesRequestId,
       setMessagesList,
       setIsStreaming,
       setChatError,
+      clearStreamingFor,
       loadMessages,
       loadPlanUsage,
     ],
@@ -363,6 +380,7 @@ export function useChatStreams({
 
       const conversationId = selectedConversation.id;
       const requestId = nextMessagesRequestId();
+      const accountId = sessionUserIdRef.current;
 
       setIsStreaming(true);
       setChatError("");
@@ -443,7 +461,7 @@ export function useChatStreams({
           ),
         );
       } finally {
-        setIsStreaming(false);
+        clearStreamingFor(accountId);
       }
     },
     [
@@ -452,11 +470,13 @@ export function useChatStreams({
       messagesList,
       selectedModel,
       responseMode,
+      sessionUserIdRef,
       messagesRequestIdRef,
       nextMessagesRequestId,
       setMessagesList,
       setIsStreaming,
       setChatError,
+      clearStreamingFor,
       loadMessages,
       loadPlanUsage,
     ],
