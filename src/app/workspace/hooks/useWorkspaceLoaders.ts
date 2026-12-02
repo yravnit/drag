@@ -160,12 +160,21 @@ export function useWorkspaceLoaders({
   );
 
   const loadMessages = useCallback(
-    async (convId: string, requestId = nextMessagesRequestId()): Promise<ChatMessage[] | null> => {
+    async (
+      convId: string,
+      requestId = nextMessagesRequestId(),
+      background = false,
+    ): Promise<ChatMessage[] | null> => {
       // An old stream's completion calls this with its own id after the user has moved on. Bail
       // before setting loading state, or the current thread shows a spinner forever.
       if (requestId !== messagesRequestIdRef.current) return null;
-      setMessagesLoading(true);
-      setMessagesError(null);
+      // A background refresh (recovery polling) must not flip the visible history into its
+      // initial loading state: `MessageList` swaps the whole thread for a spinner, which would
+      // unmount every bubble and drop an open edit form.
+      if (!background) {
+        setMessagesLoading(true);
+        setMessagesError(null);
+      }
       try {
         const res = await fetch(`/api/conversations/${convId}/messages`);
         const data = await res.json();
@@ -178,16 +187,16 @@ export function useWorkspaceLoaders({
           }
           return data as ChatMessage[];
         } else {
-          setMessagesError(data.error || "Failed to load messages");
+          if (!background) setMessagesError(data.error || "Failed to load messages");
           return null;
         }
       } catch (err) {
         if (requestId !== messagesRequestIdRef.current) return null;
         console.error("Failed to load messages:", err);
-        setMessagesError("Network error while loading messages");
+        if (!background) setMessagesError("Network error while loading messages");
         return null;
       } finally {
-        if (requestId === messagesRequestIdRef.current) setMessagesLoading(false);
+        if (!background && requestId === messagesRequestIdRef.current) setMessagesLoading(false);
       }
     },
     [

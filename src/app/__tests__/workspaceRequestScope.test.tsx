@@ -931,6 +931,8 @@ describe("workspace request scoping", () => {
         await vi.advanceTimersByTimeAsync(0);
       });
       expect(shellProps.messages.at(-1)).toMatchObject({ id: "srv-a-1", status: "streaming" });
+      // Recovery reads are background: the visible thread never flips to its loading spinner.
+      expect(shellProps.messagesLoading).toBe(false);
 
       // The reconcile loop polls until the server finishes, then stops.
       await act(async () => {
@@ -938,6 +940,75 @@ describe("workspace request scoping", () => {
         await sending;
       });
       expect(shellProps.messages.at(-1)).toMatchObject({ id: "srv-a-1", status: "completed" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not restore a failed send into a thread the user switched to", async () => {
+    stubCommonRoutes();
+    const convs = [
+      { id: "convo-1", title: "One", repositoryId: "repo-1" },
+      { id: "convo-2", title: "Two", repositoryId: "repo-1" },
+    ];
+    // An unrelated older streaming answer: it must not be polled as this turn, and a stale
+    // reconcile result must never be appended to the thread the user moved to.
+    const streaming = [
+      { id: "old-user", role: "user", content: "another question", status: "completed" },
+      { id: "old-a", role: "assistant", content: "", status: "streaming" },
+    ];
+    routes["/api/conversations"] = async () => convs;
+    let convoOneLoads = 0;
+    routes["/api/conversations/convo-1/messages"] = async () => {
+      convoOneLoads++;
+      return convoOneLoads === 1 ? [] : streaming;
+    };
+    routes["/api/conversations/convo-2/messages"] = async () => [];
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url).split("?")[0];
+        if (path === "/api/chat") throw new Error("connection dropped before headers");
+        const route = routes[path];
+        if (!route) throw new Error(`unrouted fetch: ${url}`);
+        void init;
+        return { ok: true, json: async () => route() } as unknown as Response;
+      }),
+    );
+
+    await mount();
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      shellProps.onSelectConversation(convs[0]);
+    });
+    await act(async () => {
+      shellProps.onMessageChange("my question");
+    });
+
+    vi.useFakeTimers();
+    try {
+      let sending: Promise<void> | undefined;
+      await act(async () => {
+        sending = shellProps.onSendMessage({ preventDefault: () => {} });
+        // The first reconcile read finds this turn still streaming and starts the poll delay.
+        await vi.advanceTimersByTimeAsync(0);
+      });
+
+      // The user leaves the thread while the poll is pending.
+      await act(async () => {
+        shellProps.onSelectConversation(convs[1]);
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+        await sending;
+      });
+
+      // The stale recovery must not append the old question or its Retry button to thread two.
+      expect(shellProps.messages).toEqual([]);
     } finally {
       vi.useRealTimers();
     }

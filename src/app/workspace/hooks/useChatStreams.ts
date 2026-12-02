@@ -27,7 +27,11 @@ interface ChatStreamsOptions {
   setMessagesList: Dispatch<SetStateAction<ChatMessage[]>>;
   setIsStreaming: Dispatch<SetStateAction<boolean>>;
   setChatError: Dispatch<SetStateAction<string>>;
-  loadMessages: (convId: string, requestId?: number) => Promise<ChatMessage[] | null>;
+  loadMessages: (
+    convId: string,
+    requestId?: number,
+    background?: boolean,
+  ) => Promise<ChatMessage[] | null>;
   loadConversations: (repoId: string, requestId?: number) => Promise<void>;
   loadPlanUsage: () => Promise<void>;
 }
@@ -219,19 +223,32 @@ export function useChatStreams({
       // Reconcile by matching this turn's rows, never by id novelty: while the thread history is
       // still loading, `messagesList` may be empty or belong to another thread, so an unfamiliar
       // older row is not proof that this send was stored. The server appends [user, assistant] for
-      // a send, so the trailing pair identifies this turn.
-      let reloaded = await loadMessages(conversationId, requestId);
+      // a send, so the trailing pair identifies this turn. Background reads keep the visible thread
+      // (and any open editor) mounted instead of swapping it for a spinner.
+      let reloaded = await loadMessages(conversationId, requestId, true);
+      if (requestId !== messagesRequestIdRef.current) return;
       for (let attempt = 0; reloaded && attempt < RECONCILE_MAX_POLLS; attempt++) {
         const last = reloaded[reloaded.length - 1];
-        if (!last || last.role !== "assistant" || last.status !== "streaming") break;
+        const previous = reloaded[reloaded.length - 2];
+        // Only this turn's streaming row is worth waiting for. An older streaming answer with a
+        // different prompt must not delay restoring the failed question.
+        const thisTurnStreaming =
+          last?.role === "assistant" &&
+          last.status === "streaming" &&
+          previous?.role === "user" &&
+          previous.content === userText;
+        if (!thisTurnStreaming) break;
         // The connection dropped after the server saved a streaming assistant row and it is still
         // generating. Keep reading until it settles, or the page would sit on "Generating..."
         // forever with no reader attached to the stream.
-        if (requestId !== messagesRequestIdRef.current) break;
+        if (requestId !== messagesRequestIdRef.current) return;
         await new Promise((resolve) => setTimeout(resolve, RECONCILE_POLL_MS));
-        if (requestId !== messagesRequestIdRef.current) break;
-        reloaded = await loadMessages(conversationId, requestId);
+        if (requestId !== messagesRequestIdRef.current) return;
+        reloaded = await loadMessages(conversationId, requestId, true);
       }
+      // The thread may have been left during the last read; never restore a failed turn (or trust
+      // a saved one) in whatever thread is now on screen.
+      if (requestId !== messagesRequestIdRef.current) return;
       if (!reloaded) return;
       const last = reloaded[reloaded.length - 1];
       const previous = reloaded[reloaded.length - 2];
