@@ -16,6 +16,7 @@ import type {
   ChatMessage,
   Citation,
   GithubRepoOption,
+  NvidiaModelOption,
   StatusTracker,
   PlanUsageData,
   ResponseMode,
@@ -44,6 +45,7 @@ export interface WorkspaceShellProps {
   isAddingRepo: boolean;
   githubRepos: GithubRepoOption[];
   githubLoading: boolean;
+  githubHasMore?: boolean;
   repoAddLoading: boolean;
   repoAddError: string;
   messageText: string;
@@ -59,6 +61,8 @@ export interface WorkspaceShellProps {
   onLoadMoreGithub: () => void;
   onSelectConversation: (conv: ConversationThread) => void;
   onCreateConversation: () => void | Promise<void>;
+  creatingConversation?: boolean;
+  onRetryRepos?: () => void;
   onRenameConversation?: (id: string, newTitle: string) => Promise<void>;
   onDeleteConversation?: (id: string) => Promise<void>;
   onReorderRepositories?: ReorderRepositoriesHandler;
@@ -82,6 +86,7 @@ export interface WorkspaceShellProps {
   onSelectModel?: (modelId: string) => void;
   manuallyPickedModel?: boolean;
   onManualPickModel?: () => void;
+  models?: NvidiaModelOption[];
   responseMode?: ResponseMode;
   onResponseModeChange?: (mode: ResponseMode) => void;
 }
@@ -105,6 +110,7 @@ export function WorkspaceShell({
   isAddingRepo,
   githubRepos,
   githubLoading,
+  githubHasMore,
   repoAddLoading,
   repoAddError,
   messageText,
@@ -120,6 +126,8 @@ export function WorkspaceShell({
   onLoadMoreGithub,
   onSelectConversation,
   onCreateConversation,
+  creatingConversation,
+  onRetryRepos,
   onRenameConversation,
   onDeleteConversation,
   onReorderRepositories,
@@ -143,6 +151,7 @@ export function WorkspaceShell({
   onSelectModel,
   manuallyPickedModel,
   onManualPickModel,
+  models,
   responseMode = "precise",
   onResponseModeChange,
 }: WorkspaceShellProps) {
@@ -207,6 +216,8 @@ export function WorkspaceShell({
         onOpenAddModal={onOpenAddModal}
         onSelectConversation={onSelectConversation}
         onCreateConversation={onCreateConversation}
+        creatingConversation={creatingConversation}
+        onRetryRepos={onRetryRepos}
         onRenameConversation={onRenameConversation}
         onDeleteConversation={onDeleteConversation}
         onReorderRepositories={onReorderRepositories}
@@ -313,6 +324,7 @@ export function WorkspaceShell({
                 onSendMessage={onSendMessage}
                 onCitationClick={onCitationClick}
                 onCreateConversation={onCreateConversation}
+                creatingConversation={creatingConversation}
                 onRetryRepo={onRetryRepo}
                 onToggleMobileSidebar={toggleMobileSidebar}
                 onSuggestionClick={onSuggestionClick}
@@ -323,6 +335,7 @@ export function WorkspaceShell({
                 onSelectModel={onSelectModel}
                 manuallyPickedModel={manuallyPickedModel}
                 onManualPickModel={onManualPickModel}
+                models={models}
                 responseMode={responseMode}
                 onResponseModeChange={onResponseModeChange}
               />
@@ -345,6 +358,7 @@ export function WorkspaceShell({
         onAddRepo={onAddRepo}
         githubRepos={githubRepos}
         githubLoading={githubLoading}
+        githubHasMore={githubHasMore}
         onLoadMoreGithub={onLoadMoreGithub}
         repoAddLoading={repoAddLoading}
         repoAddError={repoAddError}

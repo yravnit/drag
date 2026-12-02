@@ -7,7 +7,6 @@ import { Badge } from "@/components/ui/Badge";
 import { IconButton } from "@/components/ui/IconButton";
 import { Kbd } from "@/components/ui/Kbd";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
-import { useModalOverlay } from "@/components/ui/useModalOverlay";
 import { RepoList } from "./RepoList";
 import { ConversationList } from "./ConversationList";
 import type {
@@ -40,6 +39,8 @@ interface SidebarProps {
   onOpenAddModal: () => void;
   onSelectConversation: (conv: ConversationThread) => void;
   onCreateConversation: () => void | Promise<void>;
+  creatingConversation?: boolean;
+  onRetryRepos?: () => void;
   onRenameConversation?: (id: string, newTitle: string) => Promise<void>;
   onDeleteConversation?: (id: string) => Promise<void>;
   onReorderRepositories?: ReorderRepositoriesHandler;
@@ -69,6 +70,8 @@ function SidebarImpl({
   onOpenAddModal,
   onSelectConversation,
   onCreateConversation,
+  creatingConversation,
+  onRetryRepos,
   onRenameConversation,
   onDeleteConversation,
   onReorderRepositories,
@@ -81,9 +84,47 @@ function SidebarImpl({
 }: SidebarProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const mobilePanelRef = useRef<HTMLDivElement | null>(null);
+  const mobileDialogRef = useRef<HTMLDialogElement | null>(null);
 
-  useModalOverlay(isMobileOpen, mobilePanelRef, onCloseMobile);
+  // Native modal dialog: the top layer gives the focus trap, Escape handling and
+  // focus return, so the drawer keeps no manual scroll lock or overlay hook.
+  useEffect(() => {
+    const dialog = mobileDialogRef.current;
+    if (!dialog) return;
+    if (isMobileOpen) {
+      // The drawer is `md:hidden`; opening it at desktop width would trap focus behind an
+      // invisible panel. The breakpoint listener below closes one that is already open.
+      if (!dialog.open && !window.matchMedia("(min-width: 768px)").matches) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [isMobileOpen]);
+
+  // The drawer is `md:hidden`, so crossing into desktop while it is open would leave it open in
+  // the top layer (page inert, focus trapped behind a hidden panel). Close it there.
+  useEffect(() => {
+    if (!isMobileOpen) return;
+    const media = window.matchMedia("(min-width: 768px)");
+    const onChange = () => {
+      if (media.matches) onCloseMobile();
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [isMobileOpen, onCloseMobile]);
+
+  useEffect(() => {
+    const dialog = mobileDialogRef.current;
+    if (!dialog) return;
+    const handleClose = () => onCloseMobile();
+    dialog.addEventListener("close", handleClose);
+    dialog.addEventListener("cancel", handleClose);
+    return () => {
+      dialog.removeEventListener("close", handleClose);
+      dialog.removeEventListener("cancel", handleClose);
+    };
+  }, [onCloseMobile]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -132,6 +173,27 @@ function SidebarImpl({
     [onCloseMobile, onSelectConversation],
   );
 
+  // A nested prompt must not open over the native mobile drawer: the drawer stays in the top
+  // layer and would keep the page inert behind its own backdrop. Close it first; on desktop
+  // `onCloseMobile` is a no-op.
+  const openAddModal = useCallback(() => {
+    onCloseMobile();
+    onOpenAddModal();
+  }, [onCloseMobile, onOpenAddModal]);
+
+  const openPlanModal = useCallback(() => {
+    onCloseMobile();
+    onOpenPlanModal?.();
+  }, [onCloseMobile, onOpenPlanModal]);
+
+  const deleteRepo = useCallback(
+    (repoId: string) => {
+      onCloseMobile();
+      return onDeleteRepo(repoId);
+    },
+    [onCloseMobile, onDeleteRepo],
+  );
+
   const content = (
     <aside className="flex h-full w-[304px] shrink-0 flex-col border-r border-rail-line bg-rail max-md:w-[325px]">
       <div className="flex items-center gap-2 px-3 pt-3 pb-1.5">
@@ -157,7 +219,7 @@ function SidebarImpl({
         )}
 
         <IconButton
-          onClick={onOpenAddModal}
+          onClick={openAddModal}
           aria-label="Index new repository"
           title="Index new repository"
           className="border border-line bg-surface text-ink-2 hover:bg-surface-3 hover:text-ink"
@@ -188,10 +250,11 @@ function SidebarImpl({
           isLoading={reposLoading}
           error={reposError}
           onSelectRepo={selectRepo}
-          onDeleteRepo={onDeleteRepo}
+          onDeleteRepo={deleteRepo}
           onRetryRepo={onRetryRepo}
-          onOpenAddModal={onOpenAddModal}
+          onOpenAddModal={openAddModal}
           onReorderRepositories={handleReorderRepositories}
+          onRetryRepos={onRetryRepos}
         />
 
         {selectedRepo && (
@@ -202,6 +265,7 @@ function SidebarImpl({
             error={convsError}
             onSelectConversation={selectConversation}
             onCreateConversation={onCreateConversation}
+            creatingConversation={creatingConversation}
             onRenameConversation={onRenameConversation}
             onDeleteConversation={onDeleteConversation}
             onReorderConversations={onReorderConversations}
@@ -213,7 +277,7 @@ function SidebarImpl({
         <div className="border-t border-rail-line px-3 py-2">
           <button
             type="button"
-            onClick={onOpenPlanModal}
+            onClick={openPlanModal}
             className="flex w-full items-center justify-between rounded-control px-2 py-1.5 text-[11px] font-semibold text-accent-ink transition-[background-color,color,transform] duration-150 ease-out hover:bg-rail-hover active:scale-[0.985] active:duration-75"
           >
             <span>Plan &amp; usage</span>
@@ -276,19 +340,25 @@ function SidebarImpl({
     <>
       <div className="hidden h-full md:flex">{content}</div>
 
-      {isMobileOpen && (
-        <div
-          ref={mobilePanelRef}
-          tabIndex={-1}
-          role="dialog"
-          aria-modal="true"
-          aria-label="Workspace sidebar"
-          className="fixed inset-0 z-40 flex md:hidden"
-        >
-          <div className="fixed inset-0 bg-black/55 backdrop-blur-xs" onClick={onCloseMobile} />
-          <div className="relative z-50 flex h-full animate-slide-in-left">{content}</div>
-        </div>
-      )}
+      <dialog
+        ref={mobileDialogRef}
+        aria-label="Workspace sidebar"
+        className="fixed inset-0 m-0 size-full max-h-none max-w-none overflow-hidden overscroll-contain border-0 bg-transparent p-0 [&::backdrop]:overflow-hidden [&::backdrop]:overscroll-contain [&::backdrop]:bg-transparent md:hidden"
+      >
+        {isMobileOpen && (
+          <>
+            {/* w-fit: without it the wrapper spans the dialog width and swallows taps meant for
+                the backdrop button, so the drawer cannot be dismissed by tapping outside it. */}
+            <div className="relative z-50 flex h-full w-fit animate-slide-in-left">{content}</div>
+            <button
+              type="button"
+              onClick={onCloseMobile}
+              aria-label="Close sidebar"
+              className="fixed inset-0 z-0 cursor-default bg-black/55 backdrop-blur-xs"
+            />
+          </>
+        )}
+      </dialog>
     </>
   );
 }

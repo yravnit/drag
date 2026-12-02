@@ -1,7 +1,7 @@
 "use client";
 
 import { X } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { cn } from "@/lib/cn";
 import { IconButton } from "./IconButton";
 
@@ -29,14 +29,17 @@ export function Drawer({ open, onClose, title, badge, children, footer, classNam
     return () => query.removeEventListener("change", sync);
   }, []);
 
+  // Latest onClose without re-subscribing the listener on every parent render.
+  const handleClose = useEffectEvent(onClose);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape") handleClose();
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

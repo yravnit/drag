@@ -5,7 +5,6 @@ import Link from "next/link";
 import { ArrowRight, Menu, X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { GithubIcon } from "@/components/ui/GithubIcon";
-import { useModalOverlay } from "@/components/ui/useModalOverlay";
 import { ThemeToggle } from "@/components/theme/ThemeToggle";
 import { PRIMARY_CTA, REPO_URL } from "./constants";
 
@@ -24,10 +23,64 @@ export function Header() {
   const [activeId, setActiveId] = useState<string | null>(null);
   const [tracker, setTracker] = useState<TrackerBox | null>(null);
   const linkRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
-  const mobileNavRef = useRef<HTMLDivElement | null>(null);
+  const mobileNavRef = useRef<HTMLDialogElement | null>(null);
   const closeMobile = useCallback(() => setMobileOpen(false), []);
 
-  useModalOverlay(mobileOpen, mobileNavRef, closeMobile);
+  // Native modal dialog: top-layer focus containment, Escape and focus return
+  // come from the element itself instead of a manual overlay hook.
+  useEffect(() => {
+    const dialog = mobileNavRef.current;
+    if (!dialog) return;
+    if (mobileOpen) {
+      // The dialog is `md:hidden`, so opening it at desktop width would trap focus behind an
+      // invisible panel. The breakpoint listener below closes one that is already open.
+      if (!dialog.open && !window.matchMedia("(min-width: 768px)").matches) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
+      dialog.close();
+    }
+  }, [mobileOpen]);
+
+  // The dialog is `md:hidden`, so resizing across the desktop breakpoint hides it while it stays
+  // open in the top layer, which leaves the page inert and focus trapped behind a hidden panel.
+  // Close and reset when the viewport crosses into desktop.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const media = window.matchMedia("(min-width: 768px)");
+    const onChange = () => {
+      if (media.matches) closeMobile();
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [mobileOpen, closeMobile]);
+
+  useEffect(() => {
+    const dialog = mobileNavRef.current;
+    if (!dialog) return;
+    const handleClose = () => closeMobile();
+    // A modal dialog is not light-dismissed by default, and the toggle that opened
+    // it is inert behind the backdrop. ::backdrop clicks target the dialog itself,
+    // so test the pointer against the panel rect. Attached here rather than as an
+    // onClick: the dialog is not an interactive element.
+    const handlePointer = (event: MouseEvent) => {
+      const rect = dialog.getBoundingClientRect();
+      const outside =
+        event.clientX < rect.left ||
+        event.clientX > rect.right ||
+        event.clientY < rect.top ||
+        event.clientY > rect.bottom;
+      if (outside) closeMobile();
+    };
+    dialog.addEventListener("close", handleClose);
+    dialog.addEventListener("cancel", handleClose);
+    dialog.addEventListener("click", handlePointer);
+    return () => {
+      dialog.removeEventListener("close", handleClose);
+      dialog.removeEventListener("cancel", handleClose);
+      dialog.removeEventListener("click", handlePointer);
+    };
+  }, [closeMobile]);
 
   useEffect(() => {
     let frame = 0;
@@ -151,20 +204,10 @@ export function Header() {
         </div>
       </header>
 
-      <div
+      <dialog
         ref={mobileNavRef}
-        tabIndex={-1}
-        role="dialog"
-        aria-modal={mobileOpen || undefined}
         aria-label="Mobile menu"
-        inert={!mobileOpen}
-        className={cn(
-          "fixed inset-x-0 top-15 bottom-0 z-40 overflow-y-auto bg-page px-5 pt-7 pb-12 md:hidden",
-          "transition-[opacity,transform] duration-200 ease-out",
-          mobileOpen
-            ? "pointer-events-auto translate-y-0 opacity-100"
-            : "pointer-events-none -translate-y-2 opacity-0",
-        )}
+        className="fixed inset-x-0 top-15 bottom-0 m-0 h-auto max-h-none w-auto max-w-none overflow-y-auto overscroll-contain border-0 bg-page px-5 pt-7 pb-12 [&::backdrop]:overflow-hidden [&::backdrop]:overscroll-contain [&::backdrop]:bg-transparent md:hidden"
       >
         <nav
           aria-label="Mobile navigation"
@@ -200,7 +243,7 @@ export function Header() {
             </Link>
           </div>
         </nav>
-      </div>
+      </dialog>
     </>
   );
 }

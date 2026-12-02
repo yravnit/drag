@@ -9,7 +9,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { DropIndicator, moveItem, type DropPosition } from "./dragReorder";
+import { DropIndicator } from "./DropIndicator";
+import { useReorderList } from "./dragReorder";
 import { formatBytes, formatRelativeSyncTime } from "./formatters";
 import type { ReorderRepositoriesHandler, WorkspaceRepository } from "./types";
 
@@ -23,6 +24,8 @@ export interface RepoListProps {
   onRetryRepo: (repo: WorkspaceRepository) => void | Promise<void>;
   onOpenAddModal: () => void;
   onReorderRepositories?: ReorderRepositoriesHandler;
+  /** Refetch the repository list after a failed load, without repeating the add/delete action. */
+  onRetryRepos?: () => void;
 }
 
 export function RepoList({
@@ -35,14 +38,17 @@ export function RepoList({
   onRetryRepo,
   onOpenAddModal,
   onReorderRepositories,
+  onRetryRepos,
 }: RepoListProps) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState("");
-  const [draggedId, setDraggedId] = useState<string | null>(null);
-  const [dropTarget, setDropTarget] = useState<{ id: string; position: DropPosition } | null>(
-    null,
-  );
   const canReorder = Boolean(onReorderRepositories);
+  const { draggedId, dropTarget, announcement, handleProps } = useReorderList({
+    items: repositories,
+    enabled: canReorder,
+    onReorder: (ids) => onReorderRepositories?.(ids),
+    label: (repo) => `${repo.owner}/${repo.name}`,
+  });
 
   const runAction = async (repo: WorkspaceRepository, action: "retry" | "delete") => {
     if (pendingId) return;
@@ -64,23 +70,6 @@ export function RepoList({
     }
   };
 
-  const commitOrder = (ordered: WorkspaceRepository[]) => {
-    onReorderRepositories?.(ordered.map((repo) => repo.id));
-  };
-
-  const nudge = (index: number, offset: number) => {
-    const target = index + offset;
-    if (target < 0 || target >= repositories.length) return;
-    const ordered = [...repositories];
-    [ordered[index], ordered[target]] = [ordered[target], ordered[index]];
-    commitOrder(ordered);
-  };
-
-  const clearDrag = () => {
-    setDraggedId(null);
-    setDropTarget(null);
-  };
-
   // Only take over the panel on the first load. A background refetch must not replace the user's
   // list with a spinner and then pop it back — that blink is what made the sidebar look cheap.
   if (isLoading && repositories.length === 0) {
@@ -100,6 +89,15 @@ export function RepoList({
       <div className="mx-2 rounded-control border border-danger-soft bg-danger-soft p-3 text-center">
         <AlertCircle className="mx-auto mb-1 size-4 text-danger" aria-hidden />
         <p className="text-xs text-danger">{error}</p>
+        {onRetryRepos && (
+          <button
+            type="button"
+            onClick={onRetryRepos}
+            className="mt-2 cursor-pointer text-xs font-semibold text-accent-ink transition-colors duration-150 hover:underline active:scale-95"
+          >
+            Retry
+          </button>
+        )}
       </div>
     );
   }
@@ -121,10 +119,22 @@ export function RepoList({
 
   return (
     <div className="space-y-0.5">
+      <p className="sr-only" role="status">
+        {announcement}
+      </p>
       {error && (
         <div className="mx-2 mb-1 flex items-start gap-1.5 rounded-control border border-danger-soft bg-danger-soft px-2 py-1.5 text-[11px] text-danger">
           <AlertCircle className="mt-px size-3 shrink-0" aria-hidden />
-          <span>{error}</span>
+          <span className="flex-1">{error}</span>
+          {onRetryRepos && (
+            <button
+              type="button"
+              onClick={onRetryRepos}
+              className="shrink-0 cursor-pointer font-semibold underline transition-opacity duration-150 hover:opacity-80"
+            >
+              Retry
+            </button>
+          )}
         </div>
       )}
 
@@ -135,7 +145,7 @@ export function RepoList({
         </div>
       )}
 
-      {repositories.map((repo, index) => {
+      {repositories.map((repo) => {
         const isSelected = selectedRepo?.id === repo.id;
         const status = repo.embeddingStatus || "processing";
         const isPending = pendingId === repo.id;
@@ -146,36 +156,7 @@ export function RepoList({
         return (
           <div
             key={repo.id}
-            draggable={canReorder}
-            onDragStart={(event) => {
-              event.dataTransfer.setData("text/plain", repo.id);
-              event.dataTransfer.effectAllowed = "move";
-              setDraggedId(repo.id);
-            }}
-            onDragEnd={clearDrag}
-            onDragOver={(event) => {
-              if (!draggedId || draggedId === repo.id) return;
-              event.preventDefault();
-              event.dataTransfer.dropEffect = "move";
-              const bounds = event.currentTarget.getBoundingClientRect();
-              setDropTarget({
-                id: repo.id,
-                position: event.clientY - bounds.top < bounds.height / 2 ? "top" : "bottom",
-              });
-            }}
-            onDragLeave={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
-                setDropTarget((prev) => (prev?.id === repo.id ? null : prev));
-              }
-            }}
-            onDrop={(event) => {
-              event.preventDefault();
-              if (draggedId && dropTarget && draggedId !== repo.id) {
-                commitOrder(moveItem(repositories, draggedId, repo.id, dropTarget.position));
-              }
-              clearDrag();
-            }}
-            onClick={() => !isPending && onSelectRepo(repo)}
+            data-reorder-id={repo.id}
             className={cn(
               "group relative cursor-pointer rounded-control border border-transparent px-2 py-2 transition-[background-color,color,border-color,transform] duration-150 ease-out active:scale-[0.99] active:duration-75",
               isSelected
@@ -191,20 +172,11 @@ export function RepoList({
               {canReorder && (
                 <button
                   type="button"
-                  draggable={false}
-                  tabIndex={0}
+                  {...handleProps(repo.id)}
                   aria-label={`Reorder ${repo.owner}/${repo.name}. Press the up or down arrow key to move it.`}
                   title="Drag to reorder"
                   onClick={(event) => event.stopPropagation()}
-                  onKeyDown={(event) => {
-                    event.stopPropagation();
-                    const offset =
-                      event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
-                    if (offset === 0) return;
-                    event.preventDefault();
-                    nudge(index, offset);
-                  }}
-                  className="shrink-0 cursor-grab rounded-[4px] p-0.5 text-ink-4 opacity-60 transition-opacity duration-150 group-hover:opacity-100 hover:bg-surface-2 hover:text-ink-2 focus-visible:opacity-100 active:cursor-grabbing"
+                  className="relative z-10 shrink-0 cursor-grab touch-none rounded-[4px] p-0.5 text-ink-4 opacity-60 transition-opacity duration-150 select-none group-hover:opacity-100 hover:bg-surface-2 hover:text-ink-2 focus-visible:opacity-100 active:cursor-grabbing"
                 >
                   <GripVertical className="size-3.5" aria-hidden />
                 </button>
@@ -212,18 +184,15 @@ export function RepoList({
 
               <button
                 type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSelectRepo(repo);
-                }}
+                onClick={() => onSelectRepo(repo)}
                 disabled={isPending}
                 aria-current={isSelected || undefined}
-                className="min-w-0 flex-1 cursor-pointer truncate text-left text-[13px] font-semibold tracking-[-0.02em] disabled:cursor-default"
+                className="min-w-0 flex-1 cursor-pointer truncate text-left text-[13px] font-semibold tracking-[-0.02em] after:absolute after:inset-0 disabled:cursor-default"
               >
                 {repo.owner}/{repo.name}
               </button>
 
-              <div className="flex shrink-0 items-center gap-1">
+              <div className="relative z-10 flex shrink-0 items-center gap-1">
                 {/* No "ready" dot: it was on for essentially every indexed repo, so it carried no
                     information. Indexing and failure still show a dot because those need watching,
                     and both are also spelled out in the status line below. */}

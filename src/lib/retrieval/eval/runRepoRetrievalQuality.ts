@@ -42,14 +42,21 @@ async function main() {
     process.argv.includes("--repo-id") ? process.argv[process.argv.indexOf("--repo-id") + 1] : "e4caf344-a49d-4568-a18b-314b1d7bbcd8";
   const provider = process.argv.includes("--provider") ? process.argv[process.argv.indexOf("--provider") + 1] : "gemini";
 
-  const { db } = await import("@/db/db");
-  const { retrieveChunks, retrieveChunksVector, retrieveChunksLexical } = await import("@/lib/retrieval/retriever");
-  const { repositories, chunks } = await import("@/db/schema");
-  const { eq, count } = await import("drizzle-orm");
+  const [{ db }, { retrieveChunks, retrieveChunksVector, retrieveChunksLexical }, { repositories, chunks }, { eq, count }] =
+    await Promise.all([
+      import("@/db/db"),
+      import("@/lib/retrieval/retriever"),
+      import("@/db/schema"),
+      import("drizzle-orm"),
+    ]);
 
-  const [repo] = await db.select().from(repositories).where(eq(repositories.id, repoIdArg));
+  // Independent reads: overlap them instead of paying both round trips in sequence.
+  const [[repo], [cc]] = await Promise.all([
+    db.select().from(repositories).where(eq(repositories.id, repoIdArg)),
+    db.select({ n: count() }).from(chunks).where(eq(chunks.repositoryId, repoIdArg)),
+  ]);
   if (!repo) throw new Error(`Repository not found: ${repoIdArg}`);
-  const [cc] = await db.select({ n: count() }).from(chunks).where(eq(chunks.repositoryId, repoIdArg));
+
 
   const queries = PETCLINIC_RETRIEVAL_DATASET;
   let queryVectors: Map<string, number[]>;
@@ -74,9 +81,12 @@ async function main() {
   for (let i = 0; i < queries.length; i++) {
     const q = queries[i];
     const vec = queryVectors.get(q.id)!;
-    const hybrid = await retrieveChunks(repoIdArg, vec, 5, db, q.query);
-    const vector = await retrieveChunksVector(repoIdArg, vec, 5, db);
-    const lexical = await retrieveChunksLexical(repoIdArg, q.query, 5, db);
+    // Three independent retrieval paths for the same query; overlap their round trips.
+    const [hybrid, vector, lexical] = await Promise.all([
+      retrieveChunks(repoIdArg, vec, 5, db, q.query),
+      retrieveChunksVector(repoIdArg, vec, 5, db),
+      retrieveChunksLexical(repoIdArg, q.query, 5, db),
+    ]);
     hybridResults.set(q.id, hybrid);
     vectorResults.set(q.id, vector);
     lexicalResults.set(q.id, lexical);

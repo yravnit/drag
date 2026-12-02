@@ -27,6 +27,7 @@ describe("Deployment Environment & Secrets Audit (5A)", () => {
 
   it("configures valid LLM endpoints", () => {
     expect(serverEnv.LLM_BASE_URL).toMatch(/^https?:\/\//);
-    expect(serverEnv.LLM_MODEL).toBe("minimaxai/minimax-m3");
+    // The previous default (minimaxai/minimax-m3) was retired by NVIDIA and answers 410.
+    expect(serverEnv.LLM_MODEL).toBe("nvidia/nemotron-3-ultra-550b-a55b");
   });
 });

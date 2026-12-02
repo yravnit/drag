@@ -37,59 +37,60 @@ async function fetchWithRetry(
       body,
     });
 
-    if (response.ok) {
-      return response;
-    }
+    if (!response.ok) {
+      const isRateLimit = response.status === 429;
+      const isServerUnavailable =
+        response.status === 503 ||
+        response.status === 500 ||
+        response.status === 502 ||
+        response.status === 504;
 
-    const isRateLimit = response.status === 429;
-    const isServerUnavailable =
-      response.status === 503 ||
-      response.status === 500 ||
-      response.status === 502 ||
-      response.status === 504;
+      if (!isRateLimit && !isServerUnavailable) {
+        const errorText = await response.text();
+        throw new Error(
+          `Google Gemini embedding API failed with HTTP ${response.status}: ${errorText}`,
+        );
+      }
 
-    if (!isRateLimit && !isServerUnavailable) {
-      const errorText = await response.text();
-      throw new Error(
-        `Google Gemini embedding API failed with HTTP ${response.status}: ${errorText}`,
-      );
-    }
+      if (attempt >= maxRetries) {
+        const errorText = await response.text();
+        throw new Error(
+          `Google Gemini embedding API failed after ${maxRetries} attempts with HTTP ${response.status}: ${errorText}`,
+        );
+      }
 
-    if (attempt >= maxRetries) {
-      const errorText = await response.text();
-      throw new Error(
-        `Google Gemini embedding API failed after ${maxRetries} attempts with HTTP ${response.status}: ${errorText}`,
-      );
-    }
-
-    let waitMs = baseDelayMs;
-    try {
-      const errorData = (await response.clone().json()) as GeminiBatchEmbedResponse;
-      const message = errorData?.error?.message || "";
-      const match = message.match(/retry in ([0-9.]+)s/i);
-      if (match && match[1]) {
-        waitMs = Math.ceil(parseFloat(match[1]) * 1000) + 1000;
-      } else {
-        const retryInfo = errorData?.error?.details?.find(
-          (d) => typeof d["@type"] === "string" && d["@type"].includes("RetryInfo"),
-        ) as { retryDelay?: string } | undefined;
-        if (retryInfo?.retryDelay) {
-          const seconds = parseInt(retryInfo.retryDelay, 10);
-          if (!isNaN(seconds)) {
-            waitMs = seconds * 1000 + 1000;
+      let waitMs = baseDelayMs;
+      try {
+        const errorData = (await response.clone().json()) as GeminiBatchEmbedResponse;
+        const message = errorData?.error?.message || "";
+        const match = message.match(/retry in ([0-9.]+)s/i);
+        if (match && match[1]) {
+          waitMs = Math.ceil(parseFloat(match[1]) * 1000) + 1000;
+        } else {
+          const retryInfo = errorData?.error?.details?.find(
+            (d) => typeof d["@type"] === "string" && d["@type"].includes("RetryInfo"),
+          ) as { retryDelay?: string } | undefined;
+          if (retryInfo?.retryDelay) {
+            const seconds = parseInt(retryInfo.retryDelay, 10);
+            if (!isNaN(seconds)) {
+              waitMs = seconds * 1000 + 1000;
+            }
           }
         }
+      } catch {
+        // Ignore JSON parse failure on non-JSON error payloads
       }
-    } catch {
-      // Ignore JSON parse failure on non-JSON error payloads
+
+      waitMs = Math.min(Math.max(waitMs, baseDelayMs), 35000);
+      console.log(
+        `[GeminiEmbeddingProvider] HTTP ${response.status} on attempt ${attempt}. Waiting ${waitMs}ms before retrying...`,
+      );
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+      baseDelayMs = Math.min(baseDelayMs * 2, 16000);
+      continue;
     }
 
-    waitMs = Math.min(Math.max(waitMs, baseDelayMs), 35000);
-    console.log(
-      `[GeminiEmbeddingProvider] HTTP ${response.status} on attempt ${attempt}. Waiting ${waitMs}ms before retrying...`,
-    );
-    await new Promise((resolve) => setTimeout(resolve, waitMs));
-    baseDelayMs = Math.min(baseDelayMs * 2, 16000);
+    return response;
   }
 
   throw new Error("Google Gemini embedding API max retries exceeded");

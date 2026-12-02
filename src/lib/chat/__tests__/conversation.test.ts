@@ -318,7 +318,7 @@ describe("answerConversation", () => {
 
     const result = await answerConversation(setup.deps, setup.input);
 
-    expect(result).toEqual({ ok: false, status: 500, error: "embedding boom" });
+    expect(result).toEqual({ ok: false, status: 500, error: "embedding boom", saved: true });
     expect(setup.inserts).toHaveLength(2);
 
     // Selected by status, not position: the concurrent title write is pushed to the same list and
@@ -347,7 +347,7 @@ describe("answerConversation", () => {
 
     const result = await answerConversation(setup.deps, setup.input);
 
-    expect(result).toEqual({ ok: false, status: 500, error: "retrieval exploded" });
+    expect(result).toEqual({ ok: false, status: 500, error: "retrieval exploded", saved: true });
     expect(setup.inserts).toHaveLength(2);
 
     // Selected by status, not position: the concurrent title write is pushed to the same list and
@@ -374,7 +374,7 @@ describe("answerConversation", () => {
 
     const result = await answerConversation(setup.deps, setup.input);
 
-    expect(result).toEqual({ ok: false, status: 500, error: "stream initialization exploded" });
+    expect(result).toEqual({ ok: false, status: 500, error: "stream initialization exploded", saved: true });
     expect(setup.inserts).toHaveLength(2);
 
     // Selected by status, not position: the concurrent title write is pushed to the same list and

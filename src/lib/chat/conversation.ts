@@ -50,7 +50,13 @@ export function defaultConversationChatDeps(): ConversationChatDeps {
 }
 
 export type ConversationChatResult =
-  | { ok: false; status: 400 | 403 | 404 | 409 | 500; error: string }
+  | {
+      ok: false;
+      status: 400 | 403 | 404 | 409 | 500;
+      error: string;
+      /** True when both turns were already persisted before the failure. */
+      saved?: boolean;
+    }
   | { ok: true; stream: ReadableStream };
 
 export async function answerConversation(
@@ -335,7 +341,8 @@ export async function answerConversation(
           eq(messages.attemptId, attemptId),
         ),
       );
-    return { ok: false, status: 500, error: errorMsg };
+    // The user and assistant rows are already committed; the client must reload to learn their ids.
+    return { ok: false, status: 500, error: errorMsg, saved: true };
   }
 
   // 7. Retrieve context chunks and initialize LLM stream with failure recovery
@@ -396,7 +403,8 @@ export async function answerConversation(
           eq(messages.attemptId, attemptId),
         ),
       );
-    return { ok: false, status: 500, error: errorMsg };
+    // The user and assistant rows are already committed; the client must reload to learn their ids.
+    return { ok: false, status: 500, error: errorMsg, saved: true };
   }
 
   const encoder = new TextEncoder();

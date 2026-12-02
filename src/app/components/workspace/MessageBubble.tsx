@@ -83,6 +83,7 @@ function MessageBubbleImpl({
                     setDraftContent(message.content);
                   } else if (e.key === "Enter" && !e.shiftKey) {
                     e.preventDefault();
+                    if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return;
                     if (
                       draftContent.trim() &&
                       draftContent.trim().length <= MAX_CHAT_MESSAGE_LENGTH

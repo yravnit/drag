@@ -80,6 +80,7 @@ export function searchLexicalBaseline(
 
   const stopWords = new Set(["what", "where", "how", "the", "and", "for", "with", "does", "when", "during"]);
   const terms = rawTerms.filter((t) => !stopWords.has(t));
+  const termSet = new Set(terms);
   const queryClean = queryText.trim().toLowerCase();
 
   const scored: Array<{ chunk: BenchmarkChunk; score: number }> = [];
@@ -93,7 +94,7 @@ export function searchLexicalBaseline(
     let score = 0;
     if (lowerSymbol && lowerSymbol === queryClean) {
       score = LEXICAL_TIER.exactSymbol;
-    } else if (lowerSymbol && terms.includes(lowerSymbol)) {
+    } else if (lowerSymbol && termSet.has(lowerSymbol)) {
       score = LEXICAL_TIER.symbolTerm;
     } else if (lowerSymbol && terms.some((t) => lowerSymbol.includes(t))) {
       score = LEXICAL_TIER.symbolPartial;

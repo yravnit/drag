@@ -189,7 +189,7 @@ function CitationDrawerImpl({
                   Sources in this chat ({allCitations.length})
                 </div>
                 <div className="flex flex-wrap gap-1.5">
-                  {allCitations.map((c, idx) => {
+                  {allCitations.map((c) => {
                     const isActive =
                       c.filePath === citation.filePath &&
                       c.startLine === citation.startLine &&
@@ -197,7 +197,7 @@ function CitationDrawerImpl({
                     const pillName = c.filePath.split("/").pop() || c.filePath;
                     return (
                       <button
-                        key={`${c.filePath}-${c.startLine}-${idx}`}
+                        key={`${c.filePath}-${c.startLine}-${c.endLine}`}
                         type="button"
                         onClick={() => onSelectCitation?.(c)}
                         className={cn(
@@ -258,7 +258,7 @@ function CitationDrawerImpl({
                   <table className="w-full border-collapse">
                     <tbody>
                       {lines.map((line, idx) => (
-                        <tr key={idx} className="hover:bg-white/5">
+                        <tr key={citation.startLine + idx} className="hover:bg-white/5">
                           <td
                             className="w-8 select-none border-r border-code-line py-px pl-2 pr-2 text-right font-mono text-[11px] leading-[1.7]"
                             style={{ color: "var(--code-comment)" }}
