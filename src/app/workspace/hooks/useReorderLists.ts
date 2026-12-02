@@ -32,6 +32,8 @@ interface ReorderListsOptions {
   confirmedConvOrderRef: RefObject<Map<string, string[]>>;
   /** Repository currently on screen, so a failed reorder for another repo cannot surface here. */
   selectedRepoId: string | null;
+  /** Live account id, so a queued reorder cannot dispatch or report for a different account. */
+  sessionUserIdRef: RefObject<string | undefined>;
 }
 
 /**
@@ -48,11 +50,14 @@ export function useReorderLists({
   confirmedRepoOrderRef,
   confirmedConvOrderRef,
   selectedRepoId,
+  sessionUserIdRef,
 }: ReorderListsOptions) {
   const repoOrderSeqRef = useRef(0);
   // Lazy: the chains are only needed once a user actually drags something.
   const repoOrderChainRef = useRef<Promise<void> | null>(null);
-  const convOrderSeqRef = useRef(0);
+  // Latest write per repository: a reorder in repository B must not suppress repository A's
+  // failure rollback, even though the two share one queue.
+  const convOrderSeqRef = useRef<Map<string, number>>(new Map());
   const convOrderChainRef = useRef<Promise<void> | null>(null);
   // Tracks the *current* view; the reorder completion compares against it, not the repo captured
   // when the drag started.
@@ -63,11 +68,15 @@ export function useReorderLists({
 
   const handleReorderRepositories = useCallback(
     (orderedIds: string[]) => {
+      const accountId = sessionUserIdRef.current;
       const writeId = ++repoOrderSeqRef.current;
       setRepositories((prev) => orderByIds(prev, orderedIds));
       repoOrderChainRef.current = (repoOrderChainRef.current ?? Promise.resolve())
         .catch(() => {})
         .then(async () => {
+          // The account reset clears the list; a queued write from the previous account must not
+          // run against the new account's session.
+          if (sessionUserIdRef.current !== accountId) return;
           const res = await fetch("/api/repos/reorder", {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
@@ -77,6 +86,7 @@ export function useReorderLists({
           confirmedRepoOrderRef.current = orderedIds;
         })
         .catch((err: unknown) => {
+          if (sessionUserIdRef.current !== accountId) return;
           if (writeId !== repoOrderSeqRef.current) return;
           setRepositories((prev) => orderByIds(prev, confirmedRepoOrderRef.current));
           setReposError(
@@ -84,7 +94,7 @@ export function useReorderLists({
           );
         });
     },
-    [setRepositories, setReposError, confirmedRepoOrderRef],
+    [setRepositories, setReposError, confirmedRepoOrderRef, sessionUserIdRef],
   );
 
   const handleReorderConversations = useCallback(
@@ -98,11 +108,14 @@ export function useReorderLists({
         ...orderedIds,
         ...conversations.filter((conv) => !orderedSet.has(conv.id)).map((conv) => conv.id),
       ];
-      const writeId = ++convOrderSeqRef.current;
+      const accountId = sessionUserIdRef.current;
+      const writeId = (convOrderSeqRef.current.get(repositoryId) ?? 0) + 1;
+      convOrderSeqRef.current.set(repositoryId, writeId);
       setConversations((prev) => orderByIds(prev, complete));
       convOrderChainRef.current = (convOrderChainRef.current ?? Promise.resolve())
         .catch(() => {})
         .then(async () => {
+          if (sessionUserIdRef.current !== accountId) return;
           const res = await fetch("/api/conversations/reorder", {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
@@ -112,7 +125,10 @@ export function useReorderLists({
           confirmedConvOrderRef.current.set(repositoryId, complete);
         })
         .catch((err: unknown) => {
-          if (writeId !== convOrderSeqRef.current) return;
+          if (sessionUserIdRef.current !== accountId) return;
+          // Compare per repository: a write for repository B must not suppress A's failure
+          // handling, while a newer write for A still supersedes an older one.
+          if (writeId !== (convOrderSeqRef.current.get(repositoryId) ?? 0)) return;
           // The user may have switched repositories while the save was in flight. The map holds
           // A's order, but rolling back and reporting an error belong to A's view only.
           if (selectedRepoIdRef.current !== repositoryId) return;
@@ -121,7 +137,14 @@ export function useReorderLists({
           setConvsError(err instanceof Error ? err.message : "Could not save the chat order.");
         });
     },
-    [conversations, setConversations, setConvsError, confirmedConvOrderRef, selectedRepoIdRef],
+    [
+      conversations,
+      setConversations,
+      setConvsError,
+      confirmedConvOrderRef,
+      selectedRepoIdRef,
+      sessionUserIdRef,
+    ],
   );
 
   return { handleReorderRepositories, handleReorderConversations };

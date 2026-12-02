@@ -198,6 +198,7 @@ export default function Home() {
     confirmedRepoOrderRef,
     confirmedConvOrderRef,
     selectedRepoId: selectedRepo?.id ?? null,
+    sessionUserIdRef,
   });
 
   // Monotonic edit request sequence per message.
@@ -227,7 +228,7 @@ export default function Home() {
     });
 
   const { handleAddRepo, handleRetryRepo, handleDeleteRepo } = useRepoActions({
-    planUsage, selectedRepo, statusTracker, pendingRepoSelectionRef, sessionUserIdRef,
+    planUsage, pendingRepoSelectionRef, sessionUserIdRef,
     setRepositories: setRepositoriesList, setSelectedRepo, setStatusTracker, setIsAddingRepo,
     setRepoAddLoading, setRepoAddError, setPendingRepoDelete, loadUserRepos, loadPlanUsage,
   });

@@ -7,8 +7,6 @@ import type {
 
 interface RepoActionsOptions {
   planUsage: PlanUsageData | null;
-  selectedRepo: WorkspaceRepository | null;
-  statusTracker: StatusTracker | null;
   /** Repo id the next list refresh should select, so an add can select it without a second GET. */
   pendingRepoSelectionRef: RefObject<string | null>;
   /** Live account id, so an in-flight add cannot write into a different account's state. */
@@ -27,8 +25,6 @@ interface RepoActionsOptions {
 /** Add, retry, and remove a repository, including the state each flow has to settle. */
 export function useRepoActions({
   planUsage,
-  selectedRepo,
-  statusTracker,
   pendingRepoSelectionRef,
   sessionUserIdRef,
   setRepositories,
@@ -43,8 +39,9 @@ export function useRepoActions({
 }: RepoActionsOptions) {
   const handleAddRepo = async (urlStr: string, branchStr?: string) => {
     // Capture before the POST. Signing out and back in while the request is in flight must not
-    // hand the previous account's repository id to the account now on screen.
+    // hand the previous account's repository id or form/loading state to the account now on screen.
     const accountAtStart = sessionUserIdRef.current;
+    const ownsAccount = () => sessionUserIdRef.current === accountAtStart;
     setRepoAddLoading(true);
     setRepoAddError("");
     try {
@@ -60,6 +57,7 @@ export function useRepoActions({
       // Read the status first: a rejected body is still parsed, but never before `res.ok` is known.
       if (!res.ok) {
         const data = await res.json();
+        if (!ownsAccount()) return;
         const isLimitReached =
           res.status === 403 &&
           (data.code === "REPOSITORY_LIMIT_REACHED" ||
@@ -75,10 +73,11 @@ export function useRepoActions({
       }
 
       const data = await res.json();
+      if (!ownsAccount()) return;
       setIsAddingRepo(false);
       await loadPlanUsage();
 
-      if (accountAtStart !== sessionUserIdRef.current) return;
+      if (!ownsAccount()) return;
 
       // Immediately set status tracker to show ingestion progress in chat window
       setStatusTracker({
@@ -95,11 +94,13 @@ export function useRepoActions({
       pendingRepoSelectionRef.current = data.repositoryId;
       await loadUserRepos();
     } catch (err) {
+      if (!ownsAccount()) return;
       setRepoAddError(
         err instanceof Error && err.message ? err.message : "An unexpected error occurred",
       );
     } finally {
-      setRepoAddLoading(false);
+      // The account reset zeroes this lock; an old add settling must not clear a new add's spinner.
+      if (ownsAccount()) setRepoAddLoading(false);
     }
   };
 
@@ -147,12 +148,10 @@ export function useRepoActions({
       throw new Error(data.error || "Could not remove this repository.");
     }
     setPendingRepoDelete(null);
-    if (statusTracker?.id === repoId) {
-      setStatusTracker(null);
-    }
-    if (selectedRepo?.id === repoId) {
-      setSelectedRepo(null);
-    }
+    // Compare inside the updater, not against the render-time closure: the user may have selected
+    // another repository while the DELETE was in flight, and that selection must survive.
+    setStatusTracker((prev) => (prev && prev.id === repoId ? null : prev));
+    setSelectedRepo((prev) => (prev && prev.id === repoId ? null : prev));
     await Promise.all([loadUserRepos(), loadPlanUsage()]);
   };
 

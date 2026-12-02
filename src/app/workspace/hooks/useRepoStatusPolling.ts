@@ -51,24 +51,39 @@ export function useRepoStatusPolling({
       );
     };
 
-    const fetchStatus = async () => {
+    const fetchStatus = async (): Promise<boolean> => {
       try {
         const res = await fetch(`/api/repos/${repoId}/status`);
-        if (res.ok) applyStatus(await res.json());
+        if (!res.ok) return false;
+        applyStatus(await res.json());
+        return true;
       } catch (err) {
         console.error("Error fetching repository status:", err);
+        return false;
       }
     };
 
     // Poll only while work is outstanding; a terminal status has nothing left to watch.
     const isActive = trackedStatus !== "ready" && trackedStatus !== "failed";
 
+    // A terminal status gets one read. If that read fails (transient network/5xx), retry a bounded
+    // number of times instead of giving up on the first miss; a successful read stops the poll.
+    const MAX_TERMINAL_READS = 3;
+    let terminalReads = 0;
+
     // Self-scheduling instead of setInterval: a slow request cannot overlap the next poll, so a
-    // stale response can never apply after a newer one. A terminal status gets exactly one read.
+    // stale response can never apply after a newer one.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const tick = async () => {
-      await fetchStatus();
-      if (cancelled || !isActive) return;
+      const ok = await fetchStatus();
+      if (cancelled) return;
+      if (isActive) {
+        timer = setTimeout(tick, 2000);
+        return;
+      }
+      if (ok) return;
+      terminalReads += 1;
+      if (terminalReads >= MAX_TERMINAL_READS) return;
       timer = setTimeout(tick, 2000);
     };
     void tick();

@@ -725,4 +725,110 @@ describe("workspace request scoping", () => {
     });
     expect(shellProps.creatingConversation).toBe(false);
   });
+
+  it("restores the latest saved edit when a later overlapping edit fails", async () => {
+    stubCommonRoutes();
+    const repo1Convs = [{ id: "convo-1", title: "Thread one", repositoryId: "repo-1" }];
+    const initialMessages = [
+      { id: "msg-1", role: "user", content: "Original prompt", status: "completed" },
+    ];
+    routes["/api/conversations"] = async () => repo1Convs;
+    routes["/api/conversations/convo-1/messages"] = async () => initialMessages;
+
+    const firstPatch = deferred<void>();
+    const secondPatch = deferred<{ ok: boolean; status: number }>();
+    let patchCount = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url).split("?")[0];
+        if (init?.method === "PATCH") {
+          patchCount++;
+          if (patchCount === 1) {
+            await firstPatch.promise;
+            return { ok: true, status: 200, json: async () => ({}) } as unknown as Response;
+          }
+          const res = await secondPatch.promise;
+          return { ok: res.ok, status: res.status, json: async () => ({}) } as unknown as Response;
+        }
+        const route = routes[path];
+        if (!route) throw new Error(`unrouted fetch: ${url}`);
+        return { ok: true, json: async () => route() } as unknown as Response;
+      }),
+    );
+
+    await mount();
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      shellProps.onSelectConversation(repo1Convs[0]);
+    });
+    expect(shellProps.messages[0].content).toBe("Original prompt");
+
+    // First edit held open; the second is queued behind it.
+    await act(async () => {
+      void shellProps.onEditMessage?.("First saved", "msg-1");
+    });
+    await act(async () => {
+      void shellProps.onEditMessage?.("Second failed", "msg-1");
+    });
+    expect(shellProps.messages[0].content).toBe("Second failed");
+
+    // The first write succeeds, then the queued second write fails.
+    await act(async () => {
+      firstPatch.resolve();
+    });
+    await act(async () => {
+      secondPatch.resolve({ ok: false, status: 500 });
+    });
+
+    // The failed later edit restores the last server-confirmed text, not the pre-edit original.
+    expect(shellProps.messages[0].content).toBe("First saved");
+  });
+
+  it("reloads saved ids when a send drops before headers but the server saved the turn", async () => {
+    stubCommonRoutes();
+    const repo1Convs = [{ id: "convo-1", title: "Thread one", repositoryId: "repo-1" }];
+    const savedMessages = [
+      { id: "srv-user-1", role: "user", content: "the question", status: "completed" },
+      { id: "srv-a-1", role: "assistant", content: "", status: "failed" },
+    ];
+    routes["/api/conversations"] = async () => repo1Convs;
+    let messageLoads = 0;
+    routes["/api/conversations/convo-1/messages"] = async () => {
+      messageLoads++;
+      return messageLoads === 1 ? [] : savedMessages;
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url).split("?")[0];
+        if (path === "/api/chat") throw new Error("connection dropped before headers");
+        const route = routes[path];
+        if (!route) throw new Error(`unrouted fetch: ${url}`);
+        void init;
+        return { ok: true, json: async () => route() } as unknown as Response;
+      }),
+    );
+
+    await mount();
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      shellProps.onSelectConversation(repo1Convs[0]);
+    });
+    await act(async () => {
+      shellProps.onMessageChange("the question");
+    });
+    await act(async () => {
+      await shellProps.onSendMessage({ preventDefault: () => {} });
+    });
+
+    // The failed send reloaded and replaced the temp bubbles with the rows the server stored, so
+    // a later Retry reuses the saved failed turn instead of inserting the prompt again.
+    expect(shellProps.messages.map((m) => m.id)).toEqual(["srv-user-1", "srv-a-1"]);
+  });
 });

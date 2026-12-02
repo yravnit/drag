@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type {
   ChatMessage,
@@ -27,7 +27,7 @@ interface ChatStreamsOptions {
   setMessagesList: Dispatch<SetStateAction<ChatMessage[]>>;
   setIsStreaming: Dispatch<SetStateAction<boolean>>;
   setChatError: Dispatch<SetStateAction<string>>;
-  loadMessages: (convId: string, requestId?: number) => Promise<void>;
+  loadMessages: (convId: string, requestId?: number) => Promise<ChatMessage[] | null>;
   loadConversations: (repoId: string, requestId?: number) => Promise<void>;
   loadPlanUsage: () => Promise<void>;
 }
@@ -80,11 +80,26 @@ export function useChatStreams({
     [sessionUserIdRef, setIsStreaming],
   );
 
+  // Latest conversation id, read by async edit failures so an error cannot surface under a thread
+  // the user has left.
+  const selectedConversationId = selectedConversation?.id ?? null;
+  const activeConversationIdRef = useRef<string | null>(selectedConversationId);
+  useEffect(() => {
+    activeConversationIdRef.current = selectedConversationId;
+  }, [selectedConversationId]);
+  // Saves for one message are serialized: the last issued edit is then also the last one the
+  // server applies, so an older response can never leave the confirmed baseline behind the text
+  // the server actually stored.
+  const editWriteChainRef = useRef<Map<string, Promise<void>>>(new Map());
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedConversation || !messageText.trim() || isStreaming) return;
 
     const userText = messageText;
+    // Server rows that existed before this turn. A failed request that nevertheless committed adds
+    // new ids, which lets the catch below tell "saved" from "never reached the server".
+    const previousMessageIds = new Set(messagesList.map((msg) => msg.id));
     // Captured so the stream and its completion reload stay bound to this thread, even if the user
     // switches conversations while the response is still arriving.
     const conversationId = selectedConversation.id;
@@ -205,10 +220,17 @@ export function useChatStreams({
             : msg,
         ),
       );
-      // The response arrived and the stream then failed: the rows are saved under new ids. Reload
-      // so Retry reuses them instead of sending `isRetry: false` and inserting the question again.
-      if (serverCommitted) {
-        await loadMessages(conversationId, requestId);
+      // Reconcile whenever the request may have reached the server. If it committed, the temp ids
+      // must be replaced with the saved ones or Retry sends `isRetry: false` and stores the same
+      // prompt twice. If the server has no new rows, the request never committed, so put the local
+      // question and its retry button back.
+      const reloaded = await loadMessages(conversationId, requestId);
+      if (!serverCommitted && reloaded && !reloaded.some((m) => !previousMessageIds.has(m.id))) {
+        setMessagesList((prev) => [
+          ...prev,
+          tempUserMsg,
+          { ...tempAssistantMsg, status: "failed", content: message || "Network error" },
+        ]);
       }
     } finally {
       clearStreamingFor(accountId);
@@ -421,7 +443,6 @@ export function useChatStreams({
               ),
             );
           }
-          setIsStreaming(false);
           return;
         }
 
@@ -508,9 +529,18 @@ export function useChatStreams({
         prev.map((msg) => (msg.id === messageId ? { ...msg, content: trimmed } : msg)),
       );
 
-      if (selectedConversation) {
+      if (!selectedConversation) return;
+      const conversationId = selectedConversation.id;
+      const accountId = sessionUserIdRef.current;
+      // Errors belong only to the account and thread that started the edit; switching away while
+      // the PATCH is in flight must not surface its failure under the new thread.
+      const ownsScope = () =>
+        sessionUserIdRef.current === accountId &&
+        activeConversationIdRef.current === conversationId;
+
+      const persist = async () => {
         try {
-          const res = await fetch(`/api/conversations/${selectedConversation.id}/messages`, {
+          const res = await fetch(`/api/conversations/${conversationId}/messages`, {
             method: "PATCH",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ messageId, content: trimmed }),
@@ -518,8 +548,9 @@ export function useChatStreams({
 
           if (!res.ok) {
             const data = await res.json().catch(() => null);
-            const errText = data?.error || `Failed to save edited message (${res.status})`;
-            setChatError(errText);
+            if (ownsScope()) {
+              setChatError(data?.error || `Failed to save edited message (${res.status})`);
+            }
             if (messageEditSeqRef.current.get(messageId) === editSeq) {
               setMessagesList((prev) =>
                 prev.map((msg) =>
@@ -528,16 +559,16 @@ export function useChatStreams({
               );
             }
           } else {
-            // Saved: this is now the confirmed baseline for the next rollback. Only the newest
-            // edit may update it, so a slower older response cannot replace a newer confirmed
-            // value and leave the rollback target disagreeing with the server.
-            if (messageEditSeqRef.current.get(messageId) === editSeq) {
-              confirmedContentRef.current.set(messageId, trimmed);
-            }
+            // Saves for one message are serialized, so this is the newest server state even if a
+            // later edit is already queued. Updating the baseline here is what lets a failed later
+            // edit roll back to the last text the server actually stored.
+            confirmedContentRef.current.set(messageId, trimmed);
           }
         } catch (err) {
           console.error("Failed to persist edited message:", err);
-          setChatError("Network error: Failed to save edited message");
+          if (ownsScope()) {
+            setChatError("Network error: Failed to save edited message");
+          }
           if (messageEditSeqRef.current.get(messageId) === editSeq) {
             setMessagesList((prev) =>
               prev.map((msg) =>
@@ -546,13 +577,28 @@ export function useChatStreams({
             );
           }
         }
-      }
+      };
+
+      // Serialize writes for this message: the last issued edit is then also the last one the
+      // server applies, so a failed later edit restores the latest successful text, not an older
+      // confirmed value. Writes from a previous account are dropped rather than sent under the new
+      // account's session.
+      const previousWrite = editWriteChainRef.current.get(messageId) ?? Promise.resolve();
+      const write = previousWrite.catch(() => {}).then(async () => {
+        if (sessionUserIdRef.current !== accountId) return;
+        await persist();
+      });
+      editWriteChainRef.current.set(messageId, write);
+      await write;
     },
     [
       selectedConversation,
       messagesList,
       messageEditSeqRef,
       confirmedContentRef,
+      sessionUserIdRef,
+      activeConversationIdRef,
+      editWriteChainRef,
       setMessagesList,
       setChatError,
     ],

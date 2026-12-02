@@ -160,29 +160,32 @@ export function useWorkspaceLoaders({
   );
 
   const loadMessages = useCallback(
-    async (convId: string, requestId = nextMessagesRequestId()) => {
+    async (convId: string, requestId = nextMessagesRequestId()): Promise<ChatMessage[] | null> => {
       // An old stream's completion calls this with its own id after the user has moved on. Bail
       // before setting loading state, or the current thread shows a spinner forever.
-      if (requestId !== messagesRequestIdRef.current) return;
+      if (requestId !== messagesRequestIdRef.current) return null;
       setMessagesLoading(true);
       setMessagesError(null);
       try {
         const res = await fetch(`/api/conversations/${convId}/messages`);
         const data = await res.json();
-        if (requestId !== messagesRequestIdRef.current) return;
+        if (requestId !== messagesRequestIdRef.current) return null;
         if (res.ok) {
           setMessages(data);
           // Server-loaded content is the confirmed baseline a failed edit rolls back to.
           for (const msg of data as ChatMessage[]) {
             confirmedContentRef.current.set(msg.id, msg.content);
           }
+          return data as ChatMessage[];
         } else {
           setMessagesError(data.error || "Failed to load messages");
+          return null;
         }
       } catch (err) {
-        if (requestId !== messagesRequestIdRef.current) return;
+        if (requestId !== messagesRequestIdRef.current) return null;
         console.error("Failed to load messages:", err);
         setMessagesError("Network error while loading messages");
+        return null;
       } finally {
         if (requestId === messagesRequestIdRef.current) setMessagesLoading(false);
       }
