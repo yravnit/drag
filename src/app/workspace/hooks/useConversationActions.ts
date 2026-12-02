@@ -59,6 +59,9 @@ export function useConversationActions({
       // current repository's threads and select a thread from the wrong repo.
       if (selectedRepoIdRef.current === repoId) {
         await loadConversations(repoId);
+        // The refresh can outlive a repository switch too: selecting a thread from the repo we
+        // already left would point the current view at the wrong conversation.
+        if (selectedRepoIdRef.current !== repoId) return;
         setSelectedConversation({
           id: data.conversationId,
           title: data.title,

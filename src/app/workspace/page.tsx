@@ -192,6 +192,7 @@ export default function Home() {
     setConvsError,
     confirmedRepoOrderRef,
     confirmedConvOrderRef,
+    selectedRepoId: selectedRepo?.id ?? null,
   });
 
   // Monotonic edit request sequence per message.
@@ -443,7 +444,7 @@ export default function Home() {
       onSelectConversation={setSelectedConversation}
       onCreateConversation={handleCreateConversation}
       creatingConversation={pendingConversationCreates > 0}
-      onRetryRepos={loadUserRepos}
+      onRetryRepos={() => void loadUserRepos()}
       onRenameConversation={handleRenameConversation}
       onDeleteConversation={handleDeleteConversation}
       onReorderRepositories={handleReorderRepositories}

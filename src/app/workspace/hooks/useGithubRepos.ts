@@ -23,6 +23,9 @@ export function useGithubRepos() {
       if (generation !== generationRef.current) return;
       if (res.ok) {
         const data = await res.json();
+        // The generation can advance while the body downloads; never let an older page overwrite
+        // or append to the current one.
+        if (generation !== generationRef.current) return;
         if (page === 1) {
           setGithubRepos(data);
         } else {

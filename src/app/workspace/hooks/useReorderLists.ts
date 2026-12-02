@@ -1,4 +1,4 @@
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type {
   ConversationThread,
@@ -30,6 +30,8 @@ interface ReorderListsOptions {
   confirmedRepoOrderRef: RefObject<string[]>;
   /** Same, for the conversations of each repository, keyed by repository id. */
   confirmedConvOrderRef: RefObject<Map<string, string[]>>;
+  /** Repository currently on screen, so a failed reorder for another repo cannot surface here. */
+  selectedRepoId: string | null;
 }
 
 /**
@@ -45,12 +47,19 @@ export function useReorderLists({
   setConvsError,
   confirmedRepoOrderRef,
   confirmedConvOrderRef,
+  selectedRepoId,
 }: ReorderListsOptions) {
   const repoOrderSeqRef = useRef(0);
   // Lazy: the chains are only needed once a user actually drags something.
   const repoOrderChainRef = useRef<Promise<void> | null>(null);
   const convOrderSeqRef = useRef(0);
   const convOrderChainRef = useRef<Promise<void> | null>(null);
+  // Tracks the *current* view; the reorder completion compares against it, not the repo captured
+  // when the drag started.
+  const selectedRepoIdRef = useRef<string | null>(selectedRepoId);
+  useEffect(() => {
+    selectedRepoIdRef.current = selectedRepoId;
+  }, [selectedRepoId]);
 
   const handleReorderRepositories = useCallback(
     (orderedIds: string[]) => {
@@ -103,13 +112,16 @@ export function useReorderLists({
           confirmedConvOrderRef.current.set(repositoryId, complete);
         })
         .catch((err: unknown) => {
-          const confirmed = confirmedConvOrderRef.current.get(repositoryId);
           if (writeId !== convOrderSeqRef.current) return;
+          // The user may have switched repositories while the save was in flight. The map holds
+          // A's order, but rolling back and reporting an error belong to A's view only.
+          if (selectedRepoIdRef.current !== repositoryId) return;
+          const confirmed = confirmedConvOrderRef.current.get(repositoryId);
           if (confirmed) setConversations((prev) => orderByIds(prev, confirmed));
           setConvsError(err instanceof Error ? err.message : "Could not save the chat order.");
         });
     },
-    [conversations, setConversations, setConvsError, confirmedConvOrderRef],
+    [conversations, setConversations, setConvsError, confirmedConvOrderRef, selectedRepoIdRef],
   );
 
   return { handleReorderRepositories, handleReorderConversations };

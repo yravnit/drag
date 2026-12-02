@@ -70,6 +70,9 @@ export function useWorkspaceLoaders({
       if (requestId !== reposRequestIdRef.current) return;
       if (res.ok) {
         const data = (await res.json()) as WorkspaceRepository[];
+        // Parsing the body is async too: a newer request can take over while this body is still
+        // downloading, so recheck before replacing the list.
+        if (requestId !== reposRequestIdRef.current) return;
         setRepositories(data);
         confirmedRepoOrderRef.current = data.map((repo) => repo.id);
         const requested = pendingRepoSelectionRef.current;
@@ -80,6 +83,7 @@ export function useWorkspaceLoaders({
         }
       } else {
         const data = await res.json();
+        if (requestId !== reposRequestIdRef.current) return;
         setReposError(data.error || "Failed to load repositories");
       }
     } catch (err) {

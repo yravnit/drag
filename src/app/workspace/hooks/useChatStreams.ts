@@ -449,9 +449,10 @@ export function useChatStreams({
       }
 
       const previousMessage = messagesList.find((msg) => msg.id === messageId);
-      // Roll back to the last server-confirmed text, not the current list value: that value may
-      // itself be an optimistic edit that has not been saved yet.
-      const originalContent =
+      // Resolve the rollback target when it is used, not now: another edit may save while this
+      // one is in flight, and restoring the pre-save text would leave the displayed prompt
+      // different from what the server stored.
+      const rollbackContent = () =>
         confirmedContentRef.current.get(messageId) ?? previousMessage?.content ?? "";
 
       const editSeq = (messageEditSeqRef.current.get(messageId) ?? 0) + 1;
@@ -476,7 +477,7 @@ export function useChatStreams({
             if (messageEditSeqRef.current.get(messageId) === editSeq) {
               setMessagesList((prev) =>
                 prev.map((msg) =>
-                  msg.id === messageId ? { ...msg, content: originalContent } : msg,
+                  msg.id === messageId ? { ...msg, content: rollbackContent() } : msg,
                 ),
               );
             }
@@ -490,7 +491,7 @@ export function useChatStreams({
           if (messageEditSeqRef.current.get(messageId) === editSeq) {
             setMessagesList((prev) =>
               prev.map((msg) =>
-                msg.id === messageId ? { ...msg, content: originalContent } : msg,
+                msg.id === messageId ? { ...msg, content: rollbackContent() } : msg,
               ),
             );
           }
