@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useRef } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import type {
   ChatMessage,
@@ -59,6 +59,10 @@ export function useWorkspaceLoaders({
   setMessagesError,
   setPlanUsage,
 }: WorkspaceLoadersOptions) {
+  // Monotonic id for plan refreshes. A slower refresh (or one that started before an account
+  // switch, which begins a new refresh) must not overwrite the latest usage snapshot.
+  const planRequestIdRef = useRef(0);
+
   const loadUserRepos = useCallback(async (requestId = nextReposRequestId()) => {
     // Reject before touching loading state, so a superseded refresh cannot strand the spinner.
     if (requestId !== reposRequestIdRef.current) return;
@@ -194,12 +198,12 @@ export function useWorkspaceLoaders({
   );
 
   const loadPlanUsage = useCallback(async () => {
+    const requestId = ++planRequestIdRef.current;
     try {
       const res = await fetch("/api/user/plan");
-      if (res.ok) {
-        const data = await res.json();
-        setPlanUsage(data);
-      }
+      if (!res.ok) return;
+      const data = await res.json();
+      if (requestId === planRequestIdRef.current) setPlanUsage(data);
     } catch (err) {
       console.error("Failed to load user plan usage:", err);
     }

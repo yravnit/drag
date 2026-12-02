@@ -31,9 +31,13 @@ export function Header() {
   useEffect(() => {
     const dialog = mobileNavRef.current;
     if (!dialog) return;
-    if (mobileOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!mobileOpen && dialog.open) {
+    if (mobileOpen) {
+      // The dialog is `md:hidden`, so opening it at desktop width would trap focus behind an
+      // invisible panel. The breakpoint listener below closes one that is already open.
+      if (!dialog.open && !window.matchMedia("(min-width: 768px)").matches) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
       dialog.close();
     }
   }, [mobileOpen]);

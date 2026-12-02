@@ -163,7 +163,10 @@ export async function POST(request: Request) {
     if (!result.ok) {
       // Rollback consumed query on non-successful RAG response
       if (consumed) await rollbackMonthlyQueryQuota(db, userId, consumedWindowEnd);
-      return NextResponse.json({ error: result.error }, { status: result.status });
+      return NextResponse.json(
+        { error: result.error, saved: result.saved === true },
+        { status: result.status },
+      );
     }
 
     return new Response(result.stream, {

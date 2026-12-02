@@ -98,6 +98,10 @@ export function useChatStreams({
     };
     setMessagesList((prev) => [...prev, tempAssistantMsg]);
 
+    // Set once the server has accepted the turn. A failure after this point means both rows were
+    // persisted, so the temporary ids must be replaced with the saved ones.
+    let serverCommitted = false;
+
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -131,9 +135,9 @@ export function useChatStreams({
           );
           // Rate-limit and quota rejections (and other pre-insertion failures) save no rows, so
           // reloading would replace the pending turn with saved history and erase the question
-          // (and its retry button). Only failures that occur after the server has persisted the
-          // user and failed assistant turns need their saved IDs. Those surface as 5xx.
-          if (res.status >= 500) {
+          // (and its retry button). The server flags the failures that occur after it persisted
+          // both turns, and only those need their saved IDs.
+          if (data.saved === true) {
             await loadMessages(conversationId, requestId);
           }
         }
@@ -141,6 +145,7 @@ export function useChatStreams({
         return;
       }
 
+      serverCommitted = true;
       const reader = res.body?.getReader();
       if (!reader) {
         throw new Error("No reader on response stream");
@@ -186,6 +191,11 @@ export function useChatStreams({
             : msg,
         ),
       );
+      // The response arrived and the stream then failed: the rows are saved under new ids. Reload
+      // so Retry reuses them instead of sending `isRetry: false` and inserting the question again.
+      if (serverCommitted) {
+        await loadMessages(conversationId, requestId);
+      }
     } finally {
       setIsStreaming(false);
     }
@@ -228,6 +238,10 @@ export function useChatStreams({
         ),
       );
 
+      // Set once the server has accepted the retry. A failure after this point means the old
+      // failed row was replaced by a new saved row, so the local id is stale.
+      let serverCommitted = false;
+
       try {
         const res = await fetch("/api/chat", {
           method: "POST",
@@ -256,11 +270,18 @@ export function useChatStreams({
                   : msg,
               ),
             );
+            // A saved failure means the server deleted the old failed turn and inserted a new
+            // one under a different id. Reload before Retry is usable again, or the next attempt
+            // passes an id that no longer exists and leaves the replacement orphaned.
+            if (data.saved === true) {
+              await loadMessages(conversationId, requestId);
+            }
           }
           setIsStreaming(false);
           return;
         }
 
+        serverCommitted = true;
         const reader = res.body?.getReader();
         if (!reader) throw new Error("No reader on response stream");
 
@@ -296,6 +317,11 @@ export function useChatStreams({
               : msg,
           ),
         );
+        // The response arrived and the stream then failed after the server replaced the failed
+        // turn, so reconcile with the saved row before Retry is usable again.
+        if (serverCommitted) {
+          await loadMessages(conversationId, requestId);
+        }
       } finally {
         setIsStreaming(false);
       }
@@ -482,8 +508,12 @@ export function useChatStreams({
               );
             }
           } else {
-            // Saved: this is now the confirmed baseline for the next rollback.
-            confirmedContentRef.current.set(messageId, trimmed);
+            // Saved: this is now the confirmed baseline for the next rollback. Only the newest
+            // edit may update it, so a slower older response cannot replace a newer confirmed
+            // value and leave the rollback target disagreeing with the server.
+            if (messageEditSeqRef.current.get(messageId) === editSeq) {
+              confirmedContentRef.current.set(messageId, trimmed);
+            }
           }
         } catch (err) {
           console.error("Failed to persist edited message:", err);

@@ -19,6 +19,10 @@ interface ShellProps {
   onSendMessage: (event: unknown) => Promise<void>;
   onRetryMessage?: (message: unknown) => void | Promise<void>;
   onEditMessage?: (content: string, messageId?: string) => void;
+  selectedModel?: string;
+  models?: Array<{ id: string; latencyMs: number | null }>;
+  onSelectModel?: (modelId: string) => void;
+  onManualPickModel?: () => void;
 }
 
 /** Props the workspace shell last received, so tests can drive selection directly. */
@@ -452,7 +456,7 @@ describe("workspace request scoping", () => {
             return {
               ok: false,
               status: 500,
-              json: async () => ({ error: "Generation failed" }),
+              json: async () => ({ error: "Generation failed", saved: true }),
             } as unknown as Response;
           }
           return {
@@ -496,5 +500,71 @@ describe("workspace request scoping", () => {
     // Retry carries the saved id and `isRetry`, so the server reuses the failed turn rather than
     // inserting the user prompt a second time.
     expect(chatBodies[1]).toMatchObject({ isRetry: true, retryMessageId: "srv-a-1" });
+  });
+
+  it("sends the fastest catalog model for the implicit default and omits it for an explicit default", async () => {
+    stubCommonRoutes();
+    routes["/api/nvidia-models"] = async () => ({
+      models: [
+        { id: "meta/llama-3.3-70b", latencyMs: 1420 },
+        { id: "nvidia/nemotron-3-super", latencyMs: 310 },
+      ],
+    });
+    const repo1Convs = [{ id: "convo-1", title: "Thread one", repositoryId: "repo-1" }];
+    routes["/api/conversations"] = async () => repo1Convs;
+    routes["/api/conversations/convo-1/messages"] = async () => [];
+
+    const chatBodies: Array<Record<string, unknown>> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url).split("?")[0];
+        if (path === "/api/chat") {
+          chatBodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+          return {
+            ok: true,
+            body: new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode("answer"));
+                controller.close();
+              },
+            }),
+          } as unknown as Response;
+        }
+        const route = routes[path];
+        if (!route) throw new Error(`unrouted fetch: ${url}`);
+        return { ok: true, json: async () => route() } as unknown as Response;
+      }),
+    );
+
+    await mount();
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      shellProps.onSelectConversation(repo1Convs[0]);
+    });
+
+    // The catalog has loaded, so the implicit default is the fastest verified model.
+    await act(async () => {
+      shellProps.onMessageChange("first question");
+    });
+    await act(async () => {
+      await shellProps.onSendMessage({ preventDefault: () => {} });
+    });
+    expect(chatBodies[0].model).toBe("nvidia/nemotron-3-super");
+
+    // An explicit pick of "default" keeps the configured default and omits `model` entirely.
+    await act(async () => {
+      shellProps.onManualPickModel?.();
+      shellProps.onSelectModel?.("default");
+    });
+    await act(async () => {
+      shellProps.onMessageChange("second question");
+    });
+    await act(async () => {
+      await shellProps.onSendMessage({ preventDefault: () => {} });
+    });
+    expect(chatBodies[1].model).toBeUndefined();
   });
 });

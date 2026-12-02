@@ -91,9 +91,13 @@ function SidebarImpl({
   useEffect(() => {
     const dialog = mobileDialogRef.current;
     if (!dialog) return;
-    if (isMobileOpen && !dialog.open) {
-      dialog.showModal();
-    } else if (!isMobileOpen && dialog.open) {
+    if (isMobileOpen) {
+      // The drawer is `md:hidden`; opening it at desktop width would trap focus behind an
+      // invisible panel. The breakpoint listener below closes one that is already open.
+      if (!dialog.open && !window.matchMedia("(min-width: 768px)").matches) {
+        dialog.showModal();
+      }
+    } else if (dialog.open) {
       dialog.close();
     }
   }, [isMobileOpen]);
@@ -169,6 +173,27 @@ function SidebarImpl({
     [onCloseMobile, onSelectConversation],
   );
 
+  // A nested prompt must not open over the native mobile drawer: the drawer stays in the top
+  // layer and would keep the page inert behind its own backdrop. Close it first; on desktop
+  // `onCloseMobile` is a no-op.
+  const openAddModal = useCallback(() => {
+    onCloseMobile();
+    onOpenAddModal();
+  }, [onCloseMobile, onOpenAddModal]);
+
+  const openPlanModal = useCallback(() => {
+    onCloseMobile();
+    onOpenPlanModal?.();
+  }, [onCloseMobile, onOpenPlanModal]);
+
+  const deleteRepo = useCallback(
+    (repoId: string) => {
+      onCloseMobile();
+      return onDeleteRepo(repoId);
+    },
+    [onCloseMobile, onDeleteRepo],
+  );
+
   const content = (
     <aside className="flex h-full w-[304px] shrink-0 flex-col border-r border-rail-line bg-rail max-md:w-[325px]">
       <div className="flex items-center gap-2 px-3 pt-3 pb-1.5">
@@ -194,7 +219,7 @@ function SidebarImpl({
         )}
 
         <IconButton
-          onClick={onOpenAddModal}
+          onClick={openAddModal}
           aria-label="Index new repository"
           title="Index new repository"
           className="border border-line bg-surface text-ink-2 hover:bg-surface-3 hover:text-ink"
@@ -225,9 +250,9 @@ function SidebarImpl({
           isLoading={reposLoading}
           error={reposError}
           onSelectRepo={selectRepo}
-          onDeleteRepo={onDeleteRepo}
+          onDeleteRepo={deleteRepo}
           onRetryRepo={onRetryRepo}
-          onOpenAddModal={onOpenAddModal}
+          onOpenAddModal={openAddModal}
           onReorderRepositories={handleReorderRepositories}
           onRetryRepos={onRetryRepos}
         />
@@ -252,7 +277,7 @@ function SidebarImpl({
         <div className="border-t border-rail-line px-3 py-2">
           <button
             type="button"
-            onClick={onOpenPlanModal}
+            onClick={openPlanModal}
             className="flex w-full items-center justify-between rounded-control px-2 py-1.5 text-[11px] font-semibold text-accent-ink transition-[background-color,color,transform] duration-150 ease-out hover:bg-rail-hover active:scale-[0.985] active:duration-75"
           >
             <span>Plan &amp; usage</span>

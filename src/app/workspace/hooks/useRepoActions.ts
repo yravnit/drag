@@ -11,6 +11,8 @@ interface RepoActionsOptions {
   statusTracker: StatusTracker | null;
   /** Repo id the next list refresh should select, so an add can select it without a second GET. */
   pendingRepoSelectionRef: RefObject<string | null>;
+  /** Live account id, so an in-flight add cannot write into a different account's state. */
+  sessionUserIdRef: RefObject<string | undefined>;
   setRepositories: Dispatch<SetStateAction<WorkspaceRepository[]>>;
   setSelectedRepo: Dispatch<SetStateAction<WorkspaceRepository | null>>;
   setStatusTracker: Dispatch<SetStateAction<StatusTracker | null>>;
@@ -28,6 +30,7 @@ export function useRepoActions({
   selectedRepo,
   statusTracker,
   pendingRepoSelectionRef,
+  sessionUserIdRef,
   setRepositories,
   setSelectedRepo,
   setStatusTracker,
@@ -39,6 +42,9 @@ export function useRepoActions({
   loadPlanUsage,
 }: RepoActionsOptions) {
   const handleAddRepo = async (urlStr: string, branchStr?: string) => {
+    // Capture before the POST. Signing out and back in while the request is in flight must not
+    // hand the previous account's repository id to the account now on screen.
+    const accountAtStart = sessionUserIdRef.current;
     setRepoAddLoading(true);
     setRepoAddError("");
     try {
@@ -71,6 +77,8 @@ export function useRepoActions({
       const data = await res.json();
       setIsAddingRepo(false);
       await loadPlanUsage();
+
+      if (accountAtStart !== sessionUserIdRef.current) return;
 
       // Immediately set status tracker to show ingestion progress in chat window
       setStatusTracker({

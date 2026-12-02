@@ -158,6 +158,11 @@ export default function Home() {
     isModelManuallyPicked, setIsModelManuallyPicked, responseMode, setResponseMode,
   } = useWorkspaceState();
 
+  // Account scope for in-flight flows. A user change on this still-mounted page resets the
+  // workspace state below; flows that started under the previous account compare against this ref.
+  const sessionUserId = session?.user?.id;
+  const sessionUserIdRef = useRef<string | undefined>(sessionUserId);
+
   const { githubRepos, githubLoading, githubHasMore, loadGithubRepos, loadMoreGithub } =
     useGithubRepos();
 
@@ -221,7 +226,7 @@ export default function Home() {
     });
 
   const { handleAddRepo, handleRetryRepo, handleDeleteRepo } = useRepoActions({
-    planUsage, selectedRepo, statusTracker, pendingRepoSelectionRef,
+    planUsage, selectedRepo, statusTracker, pendingRepoSelectionRef, sessionUserIdRef,
     setRepositories: setRepositoriesList, setSelectedRepo, setStatusTracker, setIsAddingRepo,
     setRepoAddLoading, setRepoAddError, setPendingRepoDelete, loadUserRepos, loadPlanUsage,
   });
@@ -238,7 +243,6 @@ export default function Home() {
   // Keyed on the user id, not the `session` object: Better Auth hands back a fresh object identity
   // for the same signed-in user when the window regains focus, which flipped the sidebar to its
   // loading state on every alt-tab.
-  const sessionUserId = session?.user?.id;
   const selectedConversationId = selectedConversation?.id ?? null;
 
   const previousSessionUserRef = useRef<string | undefined>(undefined);
@@ -247,10 +251,13 @@ export default function Home() {
   // that repository selected and prefill the composer; read once, off `window`, because the page is
   // also rendered without a query string.
   useEffect(() => {
+    sessionUserIdRef.current = sessionUserId;
     if (!sessionUserId) return;
     // A different user signed in on this still-mounted page: wipe the previous user's workspace
     // state and supersede their in-flight loads before fetching the new user's data, so a late
-    // response cannot restore the old user's repositories or threads.
+    // response cannot restore the old user's repositories or threads. Reset every account-owned
+    // value, not just the lists: drafts, citations, plan usage and pending prompts would otherwise
+    // render under the new account.
     if (
       previousSessionUserRef.current !== undefined &&
       previousSessionUserRef.current !== sessionUserId
@@ -259,14 +266,30 @@ export default function Home() {
       nextConvsRequestId();
       nextMessagesRequestId();
       setRepositoriesList([]);
-      setSelectedRepo(null);
-      setConversationsList([]);
-      setSelectedConversation(null);
-      setMessagesList([]);
-      setStatusTracker(null);
+      setReposLoading(false);
       setReposError(null);
+      setSelectedRepo(null);
+      setPendingRepoDelete(null);
+      setConversationsList([]);
+      setConvsLoading(false);
       setConvsError(null);
+      setSelectedConversation(null);
+      setPendingConversationCreates(0);
+      setMessagesList([]);
+      setMessagesLoading(false);
       setMessagesError(null);
+      setStatusTracker(null);
+      setMessageText("");
+      setIsStreaming(false);
+      setChatError("");
+      setCitationDetail(null);
+      setPlanUsage(null);
+      setIsPlanModalOpen(false);
+      setIsAddingRepo(false);
+      setRepoAddLoading(false);
+      setRepoAddError("");
+      setSelectedModel("default");
+      setIsModelManuallyPicked(false);
     }
     previousSessionUserRef.current = sessionUserId;
     const params = new URLSearchParams(window.location.search);
@@ -278,8 +301,11 @@ export default function Home() {
   }, [
     sessionUserId, loadUserRepos, loadPlanUsage, pendingRepoSelectionRef, setMessageText,
     nextReposRequestId, nextConvsRequestId, nextMessagesRequestId, setRepositoriesList,
-    setSelectedRepo, setConversationsList, setSelectedConversation, setMessagesList,
-    setStatusTracker, setReposError, setConvsError, setMessagesError,
+    setReposLoading, setReposError, setSelectedRepo, setPendingRepoDelete, setConversationsList,
+    setConvsLoading, setConvsError, setSelectedConversation, setPendingConversationCreates,
+    setMessagesList, setMessagesLoading, setMessagesError, setStatusTracker, setIsStreaming,
+    setChatError, setCitationDetail, setPlanUsage, setIsPlanModalOpen, setIsAddingRepo,
+    setRepoAddLoading, setRepoAddError, setSelectedModel, setIsModelManuallyPicked,
   ]);
 
   // Repository switch resets the thread view and seeds the tracker. The effect depends on the
@@ -295,6 +321,9 @@ export default function Home() {
     if (repoChanged) {
       nextMessagesRequestId();
       if (repo) {
+        // Drop the previous repository's threads before this one loads. A failed load would
+        // otherwise leave its rows visible and selectable under the newly selected repository.
+        setConversationsList([]);
         loadConversations(repo.id, nextConvsRequestId());
         setSelectedConversation(null);
         setMessagesList([]);
