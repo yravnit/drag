@@ -225,19 +225,35 @@ export function useChatStreams({
       // older row is not proof that this send was stored. The server appends [user, assistant] for
       // a send, so the trailing pair identifies this turn. Background reads keep the visible thread
       // (and any open editor) mounted instead of swapping it for a spinner.
+      const identifyTurn = (rows: ChatMessage[]): { assistantId: string | null } | null => {
+        const last = rows[rows.length - 1];
+        const previous = rows[rows.length - 2];
+        if (
+          last?.role === "assistant" &&
+          previous?.role === "user" &&
+          previous.content === userText
+        ) {
+          return { assistantId: last.id };
+        }
+        // Only the user row landed, so there is nothing left to poll but the turn is saved.
+        if (last?.role === "user" && last.content === userText) {
+          return { assistantId: null };
+        }
+        return null;
+      };
+
       let reloaded = await loadMessages(conversationId, requestId, true);
       if (requestId !== messagesRequestIdRef.current) return;
-      for (let attempt = 0; reloaded && attempt < RECONCILE_MAX_POLLS; attempt++) {
-        const last = reloaded[reloaded.length - 1];
-        const previous = reloaded[reloaded.length - 2];
-        // Only this turn's streaming row is worth waiting for. An older streaming answer with a
-        // different prompt must not delay restoring the failed question.
-        const thisTurnStreaming =
-          last?.role === "assistant" &&
-          last.status === "streaming" &&
-          previous?.role === "user" &&
-          previous.content === userText;
-        if (!thisTurnStreaming) break;
+      // Identify the turn once and track its ids. Re-matching the prompt on every poll would lose
+      // the turn as soon as the user edits the saved question, then append a duplicate.
+      const savedTurn = reloaded ? identifyTurn(reloaded) : null;
+      for (
+        let attempt = 0;
+        savedTurn?.assistantId && reloaded && attempt < RECONCILE_MAX_POLLS;
+        attempt++
+      ) {
+        const assistant = reloaded.find((msg) => msg.id === savedTurn.assistantId);
+        if (!assistant || assistant.status !== "streaming") break;
         // The connection dropped after the server saved a streaming assistant row and it is still
         // generating. Keep reading until it settles, or the page would sit on "Generating..."
         // forever with no reader attached to the stream.
@@ -250,14 +266,7 @@ export function useChatStreams({
       // a saved one) in whatever thread is now on screen.
       if (requestId !== messagesRequestIdRef.current) return;
       if (!reloaded) return;
-      const last = reloaded[reloaded.length - 1];
-      const previous = reloaded[reloaded.length - 2];
-      const saved =
-        (last?.role === "user" && last.content === userText) ||
-        (last?.role === "assistant" &&
-          previous?.role === "user" &&
-          previous.content === userText);
-      if (!saved) {
+      if (!savedTurn) {
         // The request never committed (or only its user row did): put the local question and its
         // Retry button back instead of leaving an empty thread.
         setMessagesList((prev) => [

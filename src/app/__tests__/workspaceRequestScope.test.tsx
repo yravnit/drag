@@ -945,6 +945,78 @@ describe("workspace request scoping", () => {
     }
   });
 
+  it("keeps tracking the saved turn when its question is edited during recovery", async () => {
+    stubCommonRoutes();
+    const repo1Convs = [{ id: "convo-1", title: "Thread one", repositoryId: "repo-1" }];
+    const streaming = [
+      { id: "srv-user-1", role: "user", content: "the question", status: "completed" },
+      { id: "srv-a-1", role: "assistant", content: "", status: "streaming" },
+    ];
+    const edited = [
+      { id: "srv-user-1", role: "user", content: "the edited question", status: "completed" },
+      { id: "srv-a-1", role: "assistant", content: "answer", status: "completed" },
+    ];
+    routes["/api/conversations"] = async () => repo1Convs;
+    let messageLoads = 0;
+    routes["/api/conversations/convo-1/messages"] = async () => {
+      messageLoads++;
+      if (messageLoads === 1) return [];
+      return messageLoads === 2 ? streaming : edited;
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url).split("?")[0];
+        if (path === "/api/chat") throw new Error("connection dropped before headers");
+        if (init?.method === "PATCH") {
+          return { ok: true, status: 200, json: async () => ({}) } as unknown as Response;
+        }
+        const route = routes[path];
+        if (!route) throw new Error(`unrouted fetch: ${url}`);
+        return { ok: true, json: async () => route() } as unknown as Response;
+      }),
+    );
+
+    await mount();
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      shellProps.onSelectConversation(repo1Convs[0]);
+    });
+    await act(async () => {
+      shellProps.onMessageChange("the question");
+    });
+
+    vi.useFakeTimers();
+    try {
+      let sending: Promise<void> | undefined;
+      await act(async () => {
+        sending = shellProps.onSendMessage({ preventDefault: () => {} });
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(shellProps.messages.map((m) => m.id)).toEqual(["srv-user-1", "srv-a-1"]);
+
+      // The saved question is edited while the recovery poll is waiting.
+      await act(async () => {
+        void shellProps.onEditMessage?.("the edited question", "srv-user-1");
+      });
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+        await sending;
+      });
+
+      // The id-tracked turn must not be re-matched by its old text and duplicated.
+      expect(shellProps.messages.map((m) => m.id)).toEqual(["srv-user-1", "srv-a-1"]);
+      expect(shellProps.messages[0].content).toBe("the edited question");
+      expect(shellProps.messages.at(-1)).toMatchObject({ id: "srv-a-1", status: "completed" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("does not restore a failed send into a thread the user switched to", async () => {
     stubCommonRoutes();
     const convs = [
