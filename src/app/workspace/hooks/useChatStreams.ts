@@ -45,6 +45,10 @@ function quotaMessage(
   return isQuota ? "You've reached your monthly RAG query limit." : null;
 }
 
+/** How often a failed send re-reads a still-streaming saved turn, and for how long. */
+const RECONCILE_POLL_MS = 3000;
+const RECONCILE_MAX_POLLS = 60; // ~3 minutes, then stop rather than poll forever.
+
 /**
  * All three chat turn types — send, retry, regenerate — share the streaming protocol and the
  * request-id guard that keeps a late response from landing in another thread.
@@ -97,9 +101,6 @@ export function useChatStreams({
     if (!selectedConversation || !messageText.trim() || isStreaming) return;
 
     const userText = messageText;
-    // Server rows that existed before this turn. A failed request that nevertheless committed adds
-    // new ids, which lets the catch below tell "saved" from "never reached the server".
-    const previousMessageIds = new Set(messagesList.map((msg) => msg.id));
     // Captured so the stream and its completion reload stay bound to this thread, even if the user
     // switches conversations while the response is still arriving.
     const conversationId = selectedConversation.id;
@@ -126,10 +127,6 @@ export function useChatStreams({
       citations: [],
     };
     setMessagesList((prev) => [...prev, tempAssistantMsg]);
-
-    // Set once the server has accepted the turn. A failure after this point means both rows were
-    // persisted, so the temporary ids must be replaced with the saved ones.
-    let serverCommitted = false;
 
     try {
       const res = await fetch("/api/chat", {
@@ -174,7 +171,6 @@ export function useChatStreams({
         return;
       }
 
-      serverCommitted = true;
       const reader = res.body?.getReader();
       if (!reader) {
         throw new Error("No reader on response stream");
@@ -220,12 +216,33 @@ export function useChatStreams({
             : msg,
         ),
       );
-      // Reconcile whenever the request may have reached the server. If it committed, the temp ids
-      // must be replaced with the saved ones or Retry sends `isRetry: false` and stores the same
-      // prompt twice. If the server has no new rows, the request never committed, so put the local
-      // question and its retry button back.
-      const reloaded = await loadMessages(conversationId, requestId);
-      if (!serverCommitted && reloaded && !reloaded.some((m) => !previousMessageIds.has(m.id))) {
+      // Reconcile by matching this turn's rows, never by id novelty: while the thread history is
+      // still loading, `messagesList` may be empty or belong to another thread, so an unfamiliar
+      // older row is not proof that this send was stored. The server appends [user, assistant] for
+      // a send, so the trailing pair identifies this turn.
+      let reloaded = await loadMessages(conversationId, requestId);
+      for (let attempt = 0; reloaded && attempt < RECONCILE_MAX_POLLS; attempt++) {
+        const last = reloaded[reloaded.length - 1];
+        if (!last || last.role !== "assistant" || last.status !== "streaming") break;
+        // The connection dropped after the server saved a streaming assistant row and it is still
+        // generating. Keep reading until it settles, or the page would sit on "Generating..."
+        // forever with no reader attached to the stream.
+        if (requestId !== messagesRequestIdRef.current) break;
+        await new Promise((resolve) => setTimeout(resolve, RECONCILE_POLL_MS));
+        if (requestId !== messagesRequestIdRef.current) break;
+        reloaded = await loadMessages(conversationId, requestId);
+      }
+      if (!reloaded) return;
+      const last = reloaded[reloaded.length - 1];
+      const previous = reloaded[reloaded.length - 2];
+      const saved =
+        (last?.role === "user" && last.content === userText) ||
+        (last?.role === "assistant" &&
+          previous?.role === "user" &&
+          previous.content === userText);
+      if (!saved) {
+        // The request never committed (or only its user row did): put the local question and its
+        // Retry button back instead of leaving an empty thread.
         setMessagesList((prev) => [
           ...prev,
           tempUserMsg,

@@ -831,4 +831,115 @@ describe("workspace request scoping", () => {
     // a later Retry reuses the saved failed turn instead of inserting the prompt again.
     expect(shellProps.messages.map((m) => m.id)).toEqual(["srv-user-1", "srv-a-1"]);
   });
+
+  it("restores the question when a failed send reloads unfamiliar older rows", async () => {
+    stubCommonRoutes();
+    const repo1Convs = [{ id: "convo-1", title: "Thread one", repositoryId: "repo-1" }];
+    const older = [
+      { id: "old-user", role: "user", content: "older question", status: "completed" },
+      { id: "old-a", role: "assistant", content: "older answer", status: "completed" },
+    ];
+    routes["/api/conversations"] = async () => repo1Convs;
+    let messageLoads = 0;
+    routes["/api/conversations/convo-1/messages"] = async () => {
+      messageLoads++;
+      // The thread was still loading when the user sent; the reload then returns older history
+      // whose ids are all unfamiliar. That must not be mistaken for this turn having been saved.
+      return messageLoads === 1 ? [] : older;
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url).split("?")[0];
+        if (path === "/api/chat") throw new Error("connection dropped before headers");
+        const route = routes[path];
+        if (!route) throw new Error(`unrouted fetch: ${url}`);
+        void init;
+        return { ok: true, json: async () => route() } as unknown as Response;
+      }),
+    );
+
+    await mount();
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      shellProps.onSelectConversation(repo1Convs[0]);
+    });
+    await act(async () => {
+      shellProps.onMessageChange("the question");
+    });
+    await act(async () => {
+      await shellProps.onSendMessage({ preventDefault: () => {} });
+    });
+
+    expect(shellProps.messages.map((m) => m.id)).toContain("old-user");
+    const tail = shellProps.messages.slice(-2);
+    expect(tail[0]).toMatchObject({ role: "user", content: "the question" });
+    expect(tail[1]).toMatchObject({ role: "assistant", status: "failed" });
+  });
+
+  it("keeps reading a saved streaming turn until it settles", async () => {
+    stubCommonRoutes();
+    const repo1Convs = [{ id: "convo-1", title: "Thread one", repositoryId: "repo-1" }];
+    const streaming = [
+      { id: "srv-user-1", role: "user", content: "the question", status: "completed" },
+      { id: "srv-a-1", role: "assistant", content: "", status: "streaming" },
+    ];
+    const completed = [
+      { id: "srv-user-1", role: "user", content: "the question", status: "completed" },
+      { id: "srv-a-1", role: "assistant", content: "answer", status: "completed" },
+    ];
+    routes["/api/conversations"] = async () => repo1Convs;
+    let messageLoads = 0;
+    routes["/api/conversations/convo-1/messages"] = async () => {
+      messageLoads++;
+      if (messageLoads === 1) return [];
+      return messageLoads === 2 ? streaming : completed;
+    };
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: unknown, init?: RequestInit) => {
+        const path = String(url).split("?")[0];
+        if (path === "/api/chat") throw new Error("connection dropped before headers");
+        const route = routes[path];
+        if (!route) throw new Error(`unrouted fetch: ${url}`);
+        void init;
+        return { ok: true, json: async () => route() } as unknown as Response;
+      }),
+    );
+
+    await mount();
+    await act(async () => {
+      shellProps.onSelectRepo(REPO_ONE);
+    });
+    await act(async () => {
+      shellProps.onSelectConversation(repo1Convs[0]);
+    });
+    await act(async () => {
+      shellProps.onMessageChange("the question");
+    });
+
+    vi.useFakeTimers();
+    try {
+      let sending: Promise<void> | undefined;
+      await act(async () => {
+        sending = shellProps.onSendMessage({ preventDefault: () => {} });
+        // Let the send reject and read the still-streaming saved turn.
+        await vi.advanceTimersByTimeAsync(0);
+      });
+      expect(shellProps.messages.at(-1)).toMatchObject({ id: "srv-a-1", status: "streaming" });
+
+      // The reconcile loop polls until the server finishes, then stops.
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3000);
+        await sending;
+      });
+      expect(shellProps.messages.at(-1)).toMatchObject({ id: "srv-a-1", status: "completed" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
